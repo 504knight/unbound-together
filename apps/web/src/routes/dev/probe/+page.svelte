@@ -3,6 +3,19 @@
 	// Renders nothing outside `vite dev`. Never ships ROM or fixture data anywhere.
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { keysToMask } from '#lib/emulator/keys.ts';
+	import {
+		checkBattleFlags,
+		checkEnemyLead,
+		checkHeldKeys,
+		checkMainCounter,
+		checkParty,
+		checkSaveBlockPointers,
+		type CheckResult,
+		type Read
+	} from '#lib/game/checks.ts';
+	import { decodeMain } from '#lib/game/main-struct.ts';
+	import { candidate } from '#lib/game/symbols.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 
 	const ROM_NAME = 'unbound.gba';
@@ -13,6 +26,7 @@
 	let status = $state('Not started');
 	let fixtureName = $state('overworld.state');
 	let running = $state(false);
+	let results: CheckResult[] = $state([]);
 
 	onMount(async () => {
 		if (!enabled || !canvas) return;
@@ -40,6 +54,53 @@
 		if (!res.ok) return void (status = `Fixture not found: ${fixtureName} (set UT_FIXTURE_DIR)`);
 		await core.loadStateBytes(new Uint8Array(await res.arrayBuffer()));
 		status = `Loaded ${fixtureName}`;
+	}
+
+	async function fetchFixture(name: string): Promise<Uint8Array> {
+		const res = await fetch(`/__dev/fixture/${name}`);
+		if (!res.ok) throw new Error(`Fixture not found: ${name} (put it in UT_FIXTURE_DIR)`);
+		return new Uint8Array(await res.arrayBuffer());
+	}
+
+	/** Runs every runtime check on both fixtures with the game frozen between steps. */
+	async function runChecks() {
+		const read: Read = (address, length) => core.readBytes(address, length);
+		const gMain = () => decodeMain(core.readBytes(candidate('gMain').address, 0x40));
+		const out: CheckResult[] = [];
+		try {
+			core.setStepped(true);
+			status = 'Checking overworld.state…';
+			await core.loadStateBytes(await fetchFixture('overworld.state'));
+			out.push(...checkParty(read, 'overworld'));
+			out.push(...checkSaveBlockPointers(read, 'overworld'));
+			out.push(checkBattleFlags(read, 'overworld', false));
+			const before = gMain();
+			await core.stepFrames(60);
+			out.push(checkMainCounter(before, gMain(), 60, 'overworld'));
+			const mask = keysToMask(['B']);
+			core.setKeys(mask);
+			await core.stepFrames(2);
+			out.push(checkHeldKeys(gMain(), mask, 'overworld'));
+			core.setKeys(0);
+
+			status = 'Checking trainer-battle.state…';
+			await core.loadStateBytes(await fetchFixture('trainer-battle.state'));
+			out.push(...checkParty(read, 'trainer-battle'));
+			out.push(checkBattleFlags(read, 'trainer-battle', true));
+			out.push(checkEnemyLead(read, 'trainer-battle'));
+			status = `${out.filter((r) => r.pass).length}/${out.length} checks passed`;
+		} catch (e) {
+			status = `Checks stopped: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			core.setKeys(0);
+			core.setStepped(false);
+			results = out;
+		}
+	}
+
+	function copyResults() {
+		void navigator.clipboard.writeText(JSON.stringify(results, null, 2));
+		status = 'Results copied as JSON';
 	}
 
 	async function exportState() {
@@ -73,7 +134,24 @@
 			<input bind:value={fixtureName} aria-label="Fixture file name" />
 			<button onclick={loadFixture} disabled={!running}>Load fixture</button>
 			<button onclick={exportState} disabled={!running}>Export state</button>
+			<button onclick={runChecks} disabled={!running}>Run checks</button>
+			<button onclick={copyResults} disabled={results.length === 0}>Copy JSON</button>
 		</div>
+		{#if results.length}
+			<table>
+				<thead>
+					<tr><th>Fixture</th><th>Symbol</th><th>Check</th><th>Observed</th><th>Result</th></tr>
+				</thead>
+				<tbody>
+					{#each results as r, i (i)}
+						<tr class:fail={!r.pass}>
+							<td>{r.fixture}</td><td>{r.symbol}</td><td>{r.check}</td><td>{r.observed}</td>
+							<td>{r.pass ? 'pass' : 'FAIL'}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
 	</main>
 {:else}
 	<p>The probe is only available under <code>vite dev</code>.</p>
@@ -100,6 +178,19 @@
 		display: flex;
 		gap: 8px;
 		flex-wrap: wrap;
+	}
+	table {
+		border-collapse: collapse;
+		font-size: 0.85rem;
+	}
+	td,
+	th {
+		text-align: left;
+		padding: 4px 8px;
+		border-bottom: 1px solid #3b3170;
+	}
+	tr.fail td {
+		color: #f2785c;
 	}
 	button,
 	input {
