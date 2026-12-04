@@ -52,6 +52,8 @@ Replay: load `trainer-battle.state`, set the fake-epoch clock to 2026-01-01T00:0
 | Browser | Runs | SHA-1 |
 |---|---|---|
 | Chrome (macOS) | 4 (two *Run replay* clicks) | `4ede9f0f9bd6e293ce5e1eec9ea695955f8ff27b` (all equal) |
-| Safari (macOS) | — | pending |
+| Safari (macOS) | 1 *Run replay* click (owner-run) | `4ede9f0f9bd6e293ce5e1eec9ea695955f8ff27b` |
+
+**Pass:** Chrome and Safari give the same hash, so the same state, inputs and clock produce the same memory across two browser engines.
 
 Found and fixed during this work: the emulator fork's `timestepSync` loop ran up to 4 frames between pause checks after idle time, so stepped runs overshot and replays diverged. Patch 0003 makes stepped mode run one frame per pause check.
