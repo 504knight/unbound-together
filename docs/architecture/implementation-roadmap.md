@@ -85,15 +85,12 @@ Owner decisions:
 - **Rollout order:** gyms first, then Elite Four, Champion, rival and admins, then route trainers.
 - **A trainer with one team fields two Pokémon at a time** against the pair. A second opposing trainer is not added.
 
-Still open:
+Decided 2026-12-04:
 
-- **Trainers with only one Pokémon.** The owner's idea is to give them a second one, but that edits the game's trainer data (ROM-change territory, fallback #1). Alternatives, in recommended order:
-  1. Test whether the engine allows a double battle against a single Pokémon.
-  2. Otherwise these trainers stay single-player.
-  3. Edit trainer data only as a last resort.
-- **Story battles with an NPC ally** (for example the rival fighting beside you early on). They already occupy the tag-battle partner slot, so a second human cannot join. Recommended default: each player plays them individually on their own save, as written. Alternatives: the co-op partner replaces the NPC, or decide per battle.
+- **Trainers with only one Pokémon:** first test whether the engine allows a double battle against a single Pokémon. If it does not, these trainers stay single-player. Edit trainer data (a ROM change) only as a last resort.
+- **Story battles with an NPC ally** (for example the rival fighting beside you early on): each player plays them individually on their own save, as written. They are never co-op.
 
-
+## Decisions still open ⚖
 
 The items below remain open; the recommended default applies unless the owner says otherwise.
 Only #6, #9, and #12 touch Phase 1.
