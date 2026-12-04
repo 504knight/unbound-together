@@ -85,8 +85,18 @@ export class NetClient {
 		return this.#load()?.roomCode ?? '';
 	}
 
-	/** Starts a new session (a fresh tab never resumes: the old one may still be open). */
+	/**
+	 * Starts a new session (a fresh tab never resumes: the old one may still be open). Calling it
+	 * while connected replaces the session, e.g. to change the display name.
+	 */
 	connect(displayName: string, romSha1: string): void {
+		this.#cancelTimer?.();
+		this.#cancelTimer = null;
+		this.#cancelProbe?.();
+		this.#cancelProbe = null;
+		const old = this.#socket;
+		this.#socket = null;
+		old?.close();
 		this.#name = displayName;
 		this.#rom = romSha1;
 		this.#resumeToken = '';

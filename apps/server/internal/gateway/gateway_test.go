@@ -328,6 +328,27 @@ func TestReloadRejoinsRoomAutomatically(t *testing.T) {
 	}
 }
 
+// Renaming is a fresh Hello with the same user token and a new name: the partner's
+// member list shows the new name, and the player stays in the room.
+func TestHelloWithANewNameRenamesForThePartner(t *testing.T) {
+	url := startServer(t)
+	a, b, aAck, code := pair(t, url)
+	a.ws.Close(websocket.StatusNormalClosure, "rename")
+	again, _ := helloAs(t, url, "Ashley", aAck.UserToken)
+	if st := roomStateOf(t, again); st.InviteCode != code {
+		t.Fatalf("renamed player: room %q, want %q", st.InviteCode, code)
+	}
+	name := ""
+	for _, m := range roomStateOf(t, b).Members {
+		if m.UserId == aAck.UserId {
+			name = m.DisplayName
+		}
+	}
+	if name != "Ashley" {
+		t.Fatalf("partner sees %q, want %q", name, "Ashley")
+	}
+}
+
 func TestServerRestartKeepsRooms(t *testing.T) {
 	pool := dbtest.New(t)
 	_, _, aAck, code := pair(t, serve(t, pool))

@@ -7,6 +7,7 @@ import {
 	PROBE_MS,
 	RECONNECT_MS,
 	RESUME_GRACE_MS,
+	USER_TOKEN_KEY,
 	type SocketLike
 } from './client';
 import { decode, encode, type Envelope } from './codec';
@@ -83,6 +84,21 @@ function online() {
 }
 
 describe('NetClient', () => {
+	it('connecting again (a rename) closes the old socket and says Hello with the new name', () => {
+		const s = online();
+		s.store.set(USER_TOKEN_KEY, 'user-1');
+		const old = s.last();
+		s.client.connect('Ashley', ROM);
+		expect(old.closed).toBe(true);
+		s.last().onopen?.();
+		const hello = s.last().sent[0].payload;
+		expect(hello.case).toBe('hello');
+		expect(hello.value).toMatchObject({ displayName: 'Ashley', userToken: 'user-1' });
+		old.drop(); // the server closes the replaced connection: no reconnect from it
+		s.advance(60_000);
+		expect(s.sockets.length).toBe(2);
+	});
+
 	it('sends Hello first and goes online on HelloAck', () => {
 		const s = setup();
 		s.client.connect('Ash', ROM);
