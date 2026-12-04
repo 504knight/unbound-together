@@ -86,7 +86,7 @@ Probe *Run checks* in Chrome on `overworld.state`, stepped mode, 26/26 checks pa
 | `gSaveBlock1->location` | ptr + 0x04 (`mapGroup`), + 0x05 (`mapNum`) | Map 3.67 in `overworld.state`, unchanged after a 3-tile walk | (via `gSaveBlock1`, 560) | **verified** (stable on one map; a warp not yet observed) |
 | `gPlayerAvatar` | 0x2037078 (`flags` +0x00, `eventObjectId` +0x05) | `flags` = 0x1 (on foot); `eventObjectId` leads to the player's event object (the next row moves with input) | 287 | **verified** (fields +0x00, +0x05) |
 | `gEventObjects` | 0x2036E38, stride 0x24 | Player's `currentCoords` (+0x10, s16 x, y) went (16, 17) → (19, 17) holding Right 20 frames then releasing 20; `facingDirection` (+0x18 low nibble) after 2-frame taps: Down 1, Up 2, Left 3, Right 4, matching CFRU's `DIR_*` enum | 432 | **verified** (fields +0x10, +0x18) |
-| `gSpriteCoordOffsetX` / `Y` | 0x2021BC8 / 0x2021BCA | Not checked | 21 / 24 | unverified (not used by Plan B; the overlay anchors on the fixed player sprite) |
+| `gSpriteCoordOffsetX` / `Y` | 0x2021BC8 / 0x2021BCA | See "Movement speed, animation and camera" below | 21 / 24 | **verified** (smooth partner Task 1) |
 
 ## Flags, vars and the safe point (Phase 3 Task 6, 2026-12-04)
 
@@ -126,3 +126,18 @@ No RAM array maps OBJ palette slots to tags: neither IWRAM nor EWRAM has a 16-en
 | `gPlttBufferUnfaded` | 0x20371F8, 0x400 bytes | Default look (fixture): OBJ slot 0 equals the ROM palette 0x8EF66C8 at 13:00 and at 21:00, while hardware slot 0 is tinted at 21:00. Customised look: slot 0 holds the custom colours. | **verified** (two looks) |
 
 ADR 0003 therefore sends these unfaded colours, and no longer fits palettes.
+
+## Movement speed, animation and camera (smooth partner Task 1, 2026-12-04)
+
+Runtime, stepped mode, `overworld` fixture at 13:00, one frame per read. On this save running is the default (B walks).
+
+| What | Address / rule | Evidence | Status |
+|---|---|---|---|
+| Frames per tile | walk 16, run 8 | Tile changes every 16 frames holding B (1 px/frame), every 8 without (2 px/frame), across 3–5 steps per direction | **verified** (walk, run); bikes and surf **unobserved** (not reachable on the fixture) |
+| `gEventObjects[id].movementActionId` | +0x1C | Walk: 17 up, 18 left, 19 right (16 down by FireRed's layout). Run: 61 down, 62 up, 63 left, 64 right. Bump into a wall: 33–35 (no tile change). Turn on the spot: 41–44 for 8 frames | **verified** (ids listed) |
+| `gPlayerAvatar.flags` DASH | +0x00 bit 0x80 | Set while running (0x81), clear while walking (0x01) | **verified** |
+| `gPlayerAvatar.tileTransitionState` | +0x03 | 0 at rest, 2 on the frame a step starts, 1 during it | **verified** |
+| Player animation table | `gSprites[].anims`, here 0x83A3470 | 0–3 face S/N/W/E (one frame). 4–7 walk: 4 cmds × 8 frames (one loop = 2 steps). 8–11 fast (4 × 4; used when turning). 12–19 faster and fastest. 20–23 run: 3+5+3+5 frames (one loop = 2 steps). East is west flipped (bit 22). While walking `animNum` is 4 + direction; while running, 20 + direction | **verified** (walk, run) |
+| `gSpriteCoordOffsetX` / `Y` | 0x2021BC8 / 0x2021BCA | `gSprites[player].pos1 + offset` = (120, 72), the fixed player sprite position. At rest, `K = offset + 16 × tile` stayed (528, −392) after running right and walking down. Mid-step, `(K − offset) / 16` glides 1/8 tile per frame running and 1/16 walking, while `currentCoords` is already the destination | **verified** (one map) |
+
+The move from "unverified" to "verified" for `gSpriteCoordOffsetX/Y` replaces the row in the Plan B section above.
