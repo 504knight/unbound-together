@@ -1,0 +1,59 @@
+# Testing on iPhone
+
+The emulator needs `SharedArrayBuffer`, which browsers only enable on a **secure context** (HTTPS or `localhost`) that is **cross-origin isolated** (COOP/COEP headers). A phone reaching your Mac over Wi-Fi at `http://192.168.x.x` is neither, so you need HTTPS.
+
+## Option A: LAN HTTPS with mkcert (no third party)
+
+One-time setup:
+
+```sh
+brew install mkcert
+mkcert -install                       # creates a local CA on the Mac
+mkdir -p ~/.unbound-certs && cd ~/.unbound-certs
+mkcert -cert-file cert.pem -key-file key.pem "$(ipconfig getifaddr en0)" localhost 127.0.0.1
+open "$(mkcert -CAROOT)"              # AirDrop rootCA.pem to the iPhone
+```
+
+On the iPhone:
+1. Settings → Profile Downloaded → Install.
+2. Settings → General → About → Certificate Trust Settings → enable full trust for the mkcert root.
+
+Run the production build over HTTPS:
+
+```sh
+pnpm build
+cd apps/server
+PORT=8443 WEB_DIR=../web/build \
+  TLS_CERT=~/.unbound-certs/cert.pem TLS_KEY=~/.unbound-certs/key.pem \
+  go run ./cmd/server
+```
+
+Open `https://<mac-lan-ip>:8443` in Safari. If the Mac's IP changes, re-run the `mkcert -cert-file …` line.
+
+The mkcert root CA can sign certificates for any site, so keep `rootCA-key.pem` on the Mac private, and remove the profile from the phone when you're done testing (Settings → General → VPN & Device Management).
+
+## Option B: an HTTPS tunnel
+
+A tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel.
+
+## Device checklist (Phase 1 exit)
+
+Record the iPhone model, iOS version, and whether each check ran in Safari or the Home Screen app.
+
+| Check | How | Result |
+|---|---|---|
+| Cross-origin isolated | Setup screen shows no "cross-origin isolated" error | |
+| Same in Home Screen app | Add to Home Screen, open it, repeat | |
+| ROM intake | Pick the .gba (or FireRed + .ups together); game starts | |
+| Speed | Title screen and overworld run at full speed with no audio crackle | |
+| Audio | Music plays after the first tap; check with the silent switch both ways | |
+| Touch controls | D-pad diagonals, holding B to run, A/B together, L/R, Start/Select | |
+| Landscape | Rotate; screen and controls stay usable | |
+| In-game save persists | Save in game, force-quit app, reopen, Continue | |
+| Backups | Menu lists an "In-game save" backup after saving | |
+| Export/import | Export .sav to Files, import it back | |
+| Background | Switch apps for 1 min, return; game resumes, no lost save | |
+| Storage eviction | Note whether iOS cleared data after a week unused (Safari tab vs Home Screen) | |
+| Clock | Unbound's day/night uses the RTC; check in-game time matches the phone | |
+| Memory | No reloads or crashes over 20 minutes of play | |
+| Offline | Airplane mode, open the Home Screen app, Continue | |

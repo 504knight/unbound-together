@@ -44,8 +44,17 @@ func run(log *slog.Logger) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Info("listening", "addr", addr, "web_dir", webDir)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// Optional TLS for testing on a phone over the LAN: browsers only allow
+	// cross-origin isolation (and so the emulator) in a secure context.
+	cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")
+	log.Info("listening", "addr", addr, "web_dir", webDir, "tls", cert != "")
+	var err error
+	if cert != "" {
+		err = srv.ListenAndServeTLS(cert, key)
+	} else {
+		err = srv.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
