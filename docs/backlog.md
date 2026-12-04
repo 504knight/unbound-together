@@ -28,6 +28,14 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Invite codes never expire.** Rooms live in Postgres and `Sweep` only evicts memory, so an empty room's code keeps working. Decide on an expiry (e.g. 30 days without a member online) and a cleanup job.
 - [ ] **The takeover message is wrong.** The tab that lost its session to another tab or device says "Room closed. You can keep playing on your own." It should say the game was opened elsewhere.
 - [ ] **Applier progress lives only in memory.** After a reload the applier re-applies everything past the last ack (correct, since unsaved writes are gone), but it re-shows the toast and takes another backup each time.
+- [ ] **A rejected Hello retries forever.** For a player with `ut-user`, `BAD_VERSION` or `BAD_MESSAGE` before going online (e.g. after a protocol bump) shows "Reconnecting…" and retries every 8 s. Stop and say the app needs updating (`apps/web/src/lib/net/client.ts`).
+- [ ] **`CampaignAck` names no campaign.** An ack still in flight when the player switches rooms would land on the new room's campaign and skip its early events. Add the invite code or campaign id and check it (`campaign.proto`, `gateway.go`).
+- [ ] **`Emit` reads the members before appending.** A join that commits in between misses the event until its next Hello. Append first, then read the members (`gateway.go`).
+- [ ] **The recipe write is not atomic.** `isSafe`, the marker read and the flag byte's read-modify-write are separate core interrupts, and the 8 badge flags share one byte. Pause the core around them or add an OR-mask write (`applier.ts`, `flags.ts`).
+- [ ] **`tick()` errors are unhandled** in `+page.svelte`. Catch them and show them as a block.
+- [ ] **The "waiting for an app update" message is only in the menu.** Toast once when a block starts.
+- [ ] **A player whose partner abandons the room stays in it** (`UNIQUE(user_id)`) until they leave. Consider offering to leave when the partner has been gone for long.
+- [ ] **The ack is decided at the save flush, not from the save file.** Safe in practice (the game saves from its menu), but parsing the flag from the exported `.sav` would make it exact. Do it before verifying the first recipe on iOS, where the timing is slower.
 
 ## Open questions
 
