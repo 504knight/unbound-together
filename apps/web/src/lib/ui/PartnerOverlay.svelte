@@ -1,0 +1,108 @@
+<script lang="ts">
+	/**
+	 * Draws the partner as an original marker (a filled circle and their name) over the game
+	 * screen, and publishes the local position. Purely cosmetic: it only reads memory.
+	 */
+	import { onDestroy, onMount } from 'svelte';
+	import { interpolate, partnerScreenPos, type Timed } from '#lib/coop/presence.ts';
+	import type { RoomController } from '#lib/coop/room.svelte.ts';
+	import { samePlayerState, type PlayerState } from '#lib/game/player-state.ts';
+
+	interface Props {
+		room: RoomController;
+		/** The local player's state, or null when it can't be read (not playing). */
+		readSelf: () => PlayerState | null;
+		/** True while the game shows a battle rather than the overworld. */
+		inBattle: () => boolean;
+	}
+	let { room, readSelf, inBattle }: Props = $props();
+
+	const SCALE = 4;
+	const COLOR = '#5ec8e5';
+	let canvas: HTMLCanvasElement;
+	let hud = $state('');
+	let raf = 0;
+	let frame = 0;
+	let selfPrev: Timed | null = null;
+	let selfCur: Timed | null = null;
+
+	function draw(now: number) {
+		raf = requestAnimationFrame(draw);
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+		ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+		ctx.clearRect(0, 0, 240, 160);
+		const self = readSelf();
+		room.publish(self, frame++);
+		if (self && !samePlayerState(self, selfCur?.state ?? null)) {
+			selfPrev = selfCur;
+			selfCur = { state: self, atMs: now };
+		}
+		const partner = room.partnerAt(now);
+		const name = room.partner?.displayName ?? '';
+		if (!self || !selfCur || !partner) {
+			hud = '';
+			return;
+		}
+		// The camera follows the local player's walk, so both positions are interpolated.
+		const me = interpolate(selfPrev, selfCur, now);
+		const pos = partnerScreenPos({ ...self, ...me }, partner);
+		if (!pos) {
+			hud = `${name} is on another map`;
+			return;
+		}
+		hud = '';
+		if (inBattle()) return;
+		const cx = pos.x + 8;
+		const cy = pos.y + 8;
+		ctx.beginPath();
+		ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+		ctx.fillStyle = COLOR;
+		ctx.fill();
+		ctx.lineWidth = 1;
+		ctx.strokeStyle = '#0b1622';
+		ctx.stroke();
+		ctx.font = '600 6px system-ui, sans-serif';
+		ctx.textAlign = 'center';
+		ctx.lineWidth = 2;
+		ctx.strokeText(name, cx, cy - 8);
+		ctx.fillStyle = '#fff';
+		ctx.fillText(name, cx, cy - 8);
+	}
+
+	onMount(() => {
+		raf = requestAnimationFrame(draw);
+	});
+	onDestroy(() => cancelAnimationFrame(raf));
+</script>
+
+<canvas
+	bind:this={canvas}
+	class="overlay"
+	width={240 * SCALE}
+	height={160 * SCALE}
+	aria-hidden="true"
+></canvas>
+{#if hud}<p class="hud" role="status">{hud}</p>{/if}
+
+<style>
+	.overlay {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+	}
+	.hud {
+		position: absolute;
+		left: 8px;
+		top: 8px;
+		margin: 0;
+		padding: 4px 10px;
+		border-radius: 999px;
+		background: rgb(0 0 0 / 0.55);
+		color: #fff;
+		font-size: 0.8rem;
+		pointer-events: none;
+	}
+</style>

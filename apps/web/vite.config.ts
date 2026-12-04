@@ -10,7 +10,10 @@ import { sveltekit } from '@sveltejs/kit/vite';
  * without a file picker. `apply: 'serve'` keeps it out of builds; loopback only.
  */
 function devFiles(): Plugin {
-	const routes: Record<string, string> = { '/__dev/rom': 'UT_ROM_PATH', '/__dev/save': 'UT_SAVE_PATH' };
+	const routes: Record<string, string> = {
+		'/__dev/rom': 'UT_ROM_PATH',
+		'/__dev/save': 'UT_SAVE_PATH'
+	};
 	return {
 		name: 'ut-dev-files',
 		apply: 'serve',
@@ -71,7 +74,9 @@ export default defineConfig({
 		headers: crossOriginIsolation,
 		// The workspace emulator package lives outside apps/web; its .wasm is fetched by URL,
 		// not imported, so Vite's file allowlist must include it explicitly.
-		fs: { allow: ['../../packages/mgba-wasm/dist'] }
+		fs: { allow: ['../../packages/mgba-wasm/dist'] },
+		// The Go server (apps/server, PORT 8080) serves the WebSocket API in development.
+		proxy: { '/ws': { target: 'ws://127.0.0.1:8080', ws: true } }
 	},
 	preview: { headers: crossOriginIsolation },
 	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;

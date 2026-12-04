@@ -13,6 +13,13 @@
 		requestPersistentStorage
 	} from '#lib/saves/store.ts';
 	import Controls from '#lib/ui/Controls.svelte';
+	import PartnerOverlay from '#lib/ui/PartnerOverlay.svelte';
+	import RoomPanel from '#lib/ui/RoomPanel.svelte';
+	import { RoomController } from '#lib/coop/room.svelte.ts';
+	import { decodeMain } from '#lib/game/main-struct.ts';
+	import { readPlayerState } from '#lib/game/player-state.ts';
+	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { NetClient, type SocketLike } from '#lib/net/client.ts';
 
 	const ROM_NAME = 'unbound.gba';
 
@@ -29,6 +36,8 @@
 	let menu: HTMLDialogElement;
 	let saveInput: HTMLInputElement;
 	const core = new MgbaCore();
+	let room: RoomController | null = $state(null);
+	let joinCode = $state('');
 
 	const isIos = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent ?? '');
 	const standalone =
@@ -46,14 +55,38 @@
 		core.onSaveWritten((save) => void addBackup(save, 'auto'));
 		mode = core.hasRom(ROM_NAME) ? 'ready' : 'setup';
 		void requestPersistentStorage();
+		joinCode = (new URLSearchParams(location.search).get('join') ?? '').toUpperCase().slice(0, 6);
+		const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+		const now = () => performance.now();
+		const net = new NetClient(wsUrl, {
+			open: (url) => new WebSocket(url) as unknown as SocketLike,
+			now,
+			setTimer: (fn, ms) => {
+				const id = setTimeout(fn, ms);
+				return () => clearTimeout(id);
+			},
+			storage: localStorage
+		});
+		room = new RoomController(net, now);
 	});
 
-	onDestroy(() => core.dispose());
+	// Presence reads memory only while the game is running.
+	const readSelf = () =>
+		mode === 'playing' && !paused ? readPlayerState((a, n) => core.readBytes(a, n)) : null;
+	const inBattle = () =>
+		decodeMain(core.readBytes(candidate('gMain').address, 0x40)).callback2 ===
+		codeAnchor('BattleMainCB2');
+
+	onDestroy(() => {
+		room?.disconnect();
+		core.dispose();
+	});
 
 	function play() {
 		error = '';
 		core.start(ROM_NAME);
 		mode = 'playing';
+		if (joinCode) flash(`To join room ${joinCode}, open Menu → Play together.`);
 	}
 
 	async function onRomFiles(e: Event) {
@@ -66,7 +99,10 @@
 			error = 'Choose a .gba file (and the .ups patch if your ROM is not patched yet).';
 			return;
 		}
-		await installAndPlay(new Uint8Array(await rom.arrayBuffer()), patch && new Uint8Array(await patch.arrayBuffer()));
+		await installAndPlay(
+			new Uint8Array(await rom.arrayBuffer()),
+			patch && new Uint8Array(await patch.arrayBuffer())
+		);
 	}
 
 	async function installAndPlay(rom: Uint8Array, patch?: Uint8Array) {
@@ -145,7 +181,10 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		await replaceSave(new Uint8Array(await file.arrayBuffer()), 'Save imported. Your previous save was backed up.');
+		await replaceSave(
+			new Uint8Array(await file.arrayBuffer()),
+			'Save imported. Your previous save was backed up.'
+		);
 	}
 
 	async function restore(meta: BackupMeta) {
@@ -211,7 +250,14 @@
 			{:else}
 				<label class="primary" class:disabled={busy}>
 					Choose your ROM
-					<input type="file" accept=".gba,.ups" multiple onchange={onRomFiles} disabled={busy} hidden />
+					<input
+						type="file"
+						accept=".gba,.ups"
+						multiple
+						onchange={onRomFiles}
+						disabled={busy}
+						hidden
+					/>
 				</label>
 				<p class="muted">
 					Pokémon Unbound 2.1.1.1 (.gba), or Pokémon FireRed (USA) 1.0 together with the official
@@ -239,6 +285,7 @@
 	<div class="console" hidden={mode !== 'playing'}>
 		<div class="screen">
 			<canvas bind:this={canvas} width="240" height="160"></canvas>
+			{#if room?.code && mode === 'playing'}<PartnerOverlay {room} {readSelf} {inBattle} />{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
 		</div>
 		<Controls onpress={press} onrelease={release} />
@@ -254,6 +301,8 @@
 		</header>
 
 		<button class="row" onclick={togglePause}>{paused ? 'Resume game' : 'Pause game'}</button>
+		<h3>Play together</h3>
+		{#if room}<RoomPanel {room} romSha1={UNBOUND_2_1_1_1.sha1} {joinCode} />{/if}
 
 		<h3>Save file</h3>
 		<button class="row" onclick={exportSave}>Export save (.sav)</button>

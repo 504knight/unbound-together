@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
-import { NetClient, RECONNECT_MS, type SocketLike } from './client';
+import { NetClient, RECONNECT_MS, RESUME_GRACE_MS, type SocketLike } from './client';
 import { decode, encode, type Envelope } from './codec';
 import { EnvelopeSchema } from './gen/unbound/v1/envelope_pb';
 import { ErrorCode } from './gen/unbound/v1/session_pb';
@@ -148,6 +148,19 @@ describe('NetClient', () => {
 			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
 		});
 		expect(s.client.state).toBe('room-lost');
+	});
+
+	it('gives up with room-lost once the server-side grace period has passed', () => {
+		const s = online();
+		s.last().drop();
+		for (let t = 0; t <= RESUME_GRACE_MS; t += 8000) {
+			s.advance(8000);
+			s.last().drop(); // server unreachable
+		}
+		expect(s.client.state).toBe('room-lost');
+		const opened = s.sockets.length;
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(opened);
 	});
 
 	it('queues reliable messages while reconnecting but drops player_state', () => {

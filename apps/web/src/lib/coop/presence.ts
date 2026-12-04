@@ -8,8 +8,11 @@ export const PUBLISH_MIN_MS = 100;
 /** One walking step: 16 frames at 60 fps. */
 export const STEP_MS = 267;
 const TILE_PX = 16;
-/** Screen pixel (top-left of the 16×16 tile) where the game draws the player. Confirmed in Task 7. */
-export const PLAYER_ANCHOR = { x: 112, y: 64 };
+/**
+ * Screen pixel (top-left) of the tile the player stands on: the camera keeps the player's
+ * feet tile at the screen centre (120, 80). Checked against a partner 6 tiles east.
+ */
+export const PLAYER_ANCHOR = { x: 112, y: 72 };
 
 export class PresencePublisher {
 	#last: PlayerState | null = null;

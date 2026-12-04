@@ -30,6 +30,8 @@ export interface NetClientDeps {
 
 export const RECONNECT_MS = [500, 1000, 2000, 4000, 8000] as const;
 export const PING_EVERY_MS = 10_000;
+/** The server keeps a dropped session this long (session.ResumeGrace); after it, resuming is pointless. */
+export const RESUME_GRACE_MS = 120_000;
 const STORAGE_KEY = 'ut-net';
 
 interface Stored {
@@ -49,6 +51,7 @@ export class NetClient {
 	#resumeToken = '';
 	#lastSeq = 0n;
 	#attempt = 0;
+	#droppedAt = 0;
 	#queue: Payload[] = [];
 	#cancelTimer: (() => void) | null = null;
 	readonly #listeners = new Set<(env: Envelope) => void>();
@@ -130,6 +133,11 @@ export class NetClient {
 			this.#socket = null;
 			this.#cancelTimer?.();
 			if (this.#state === 'room-lost' || this.#state === 'closed') return;
+			if (this.#state !== 'reconnecting') this.#droppedAt = this.deps.now();
+			else if (this.deps.now() - this.#droppedAt > RESUME_GRACE_MS) {
+				this.#stop('room-lost');
+				return;
+			}
 			this.#setState('reconnecting');
 			const delay = RECONNECT_MS[Math.min(this.#attempt, RECONNECT_MS.length - 1)];
 			this.#attempt++;
