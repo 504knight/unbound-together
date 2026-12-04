@@ -1,0 +1,6 @@
+{
+  "upstream": "https://github.com/thenick775/mgba.git",
+  "commit": "c0d196432c4437ff06827dccd1a785de2afab5b8",
+  "patches": [],
+  "builtAt": "2026-12-04T04:49:33Z"
+}

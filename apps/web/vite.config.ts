@@ -49,11 +49,16 @@ export default defineConfig({
 			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
-	server: { headers: crossOriginIsolation },
+	server: {
+		headers: crossOriginIsolation,
+		// The workspace emulator package lives outside apps/web; its .wasm is fetched by URL,
+		// not imported, so Vite's file allowlist must include it explicitly.
+		fs: { allow: ['../../packages/mgba-wasm/dist'] }
+	},
 	preview: { headers: crossOriginIsolation },
 	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;
 	// pre-bundling would break those relative URLs.
-	optimizeDeps: { exclude: ['@thenick775/mgba-wasm'] },
+	optimizeDeps: { exclude: ['@unbound-together/mgba-wasm'] },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

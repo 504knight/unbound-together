@@ -6,7 +6,9 @@ WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+COPY packages/mgba-wasm/package.json packages/mgba-wasm/
 RUN pnpm install --frozen-lockfile --filter web...
+COPY packages/mgba-wasm/dist packages/mgba-wasm/dist
 COPY apps/web apps/web
 RUN pnpm --filter web build
 

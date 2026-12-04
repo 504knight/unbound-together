@@ -1,4 +1,4 @@
-import type { mGBAEmulator } from '@thenick775/mgba-wasm';
+import type { mGBAEmulator } from '@unbound-together/mgba-wasm';
 import type { EmulatorCore, GbaButton } from './types';
 
 type Module = mGBAEmulator & { FS: typeof FS };
@@ -8,7 +8,7 @@ const SAVES = '/data/saves';
 
 const saveNameFor = (romName: string) => `${SAVES}/${romName.replace(/\.[^.]+$/, '')}.sav`;
 
-/** Adapter over @thenick775/mgba-wasm. Requires a cross-origin-isolated page. */
+/** Adapter over @unbound-together/mgba-wasm (packages/mgba-wasm). Requires a cross-origin-isolated page. */
 export class MgbaCore implements EmulatorCore {
 	private m: Module | null = null;
 	private romName: string | null = null;
@@ -26,7 +26,7 @@ export class MgbaCore implements EmulatorCore {
 				'This page is not cross-origin isolated, so the emulator cannot start. (Missing COOP/COEP headers or not served over HTTPS.)'
 			);
 		}
-		const { default: factory } = await import('@thenick775/mgba-wasm');
+		const { default: factory } = await import('@unbound-together/mgba-wasm');
 		this.m = (await factory({ canvas })) as Module;
 		await this.m.FSInit();
 		// We own input (touch + keyboard) so every key reaches the core through one path.

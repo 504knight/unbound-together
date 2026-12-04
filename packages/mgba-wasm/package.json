@@ -1,0 +1,14 @@
+{
+	"name": "@unbound-together/mgba-wasm",
+	"version": "2.6.0-ut.0",
+	"private": true,
+	"description": "mGBA WebAssembly build (thenick775/mgba 2.6.0) with Unbound Together patches",
+	"license": "MPL-2.0",
+	"type": "module",
+	"main": "./dist/mgba.js",
+	"types": "./dist/mgba.d.ts",
+	"files": ["dist"],
+	"scripts": {
+		"build": "./build.sh"
+	}
+}
