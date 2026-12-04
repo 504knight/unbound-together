@@ -88,6 +88,20 @@ Item 5 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); e
 
 Postgres schema, campaign event log, idempotent events, acks, catch-up sync, recipe engine with safe-point application, gym recipes (8 badges) derived and tested from save fixtures. Tests: duplicate events, version ordering, offline catch-up.
 
+### Phase 3 outcome (2026-12-04): pipeline done; gym recipes blocked on research; owner's two-device check pending
+
+- **Postgres** (`docker compose up -d db`; the server requires `DATABASE_URL`): players, rooms, members, campaigns, events and acks. Embedded migrations run at start-up. Sessions, presence and resume stay in memory.
+- **Persistent identity:** each device keeps a player token (`ut-user`; the server stores only its SHA-256). A reload or a server restart puts the player back in their room without a click. Opening the game in another tab or device takes over, and the old one stops ("Opened elsewhere").
+- **Campaign log:** one per room. `event_id` is unique per campaign, so a duplicate is a no-op; versions have no gaps under concurrent appends; acks are per player, only move forward, and cannot pass the head. On connect the server sends `CampaignStatus` and every event after the player's ack. Events come only from the server, today through a loopback-only dev endpoint (`UT_DEV_EVENTS=1`).
+- **Game memory:** story flags verified in the game (badge flags 0x820–0x827 light exactly the matching trainer-card badge). Vars are still candidates. The safe point is "overworld callback and script context 2 idle", checked while idle, walking, in the Start menu and when a trainer spots the player.
+- **Applier:** waits for a safe point, backs up the save, writes the recipe, tells the player, and acks only after the next in-game save that still has the recipe's marker. A reload before saving re-applies it.
+- **Gym recipes: blocked.** All 8 badge scripts were decoded ([`docs/research/gym-recipes.md`](../research/gym-recipes.md)). Each also sets a leader flag, story flags or vars in Unbound's expanded save storage, which isn't located yet. Writing only the badge would leave the leader unbeaten and the story stalled, so all 8 recipes stay `candidate`. Production builds apply none and show "{gym} is waiting for an app update"; dev builds can apply them with `?recipes=candidate`.
+- **Desktop check (two Chrome windows, dev build):** the event waited while the Start menu was open and applied when it closed; an in-game save wrote the ack row; a reload rejoined the room without re-applying; Continue from the battery save had the badge; a server restart rejoined both windows; a second tab took over and the old one stopped.
+- **Bugs found and fixed on the way** (all older than Phase 3):
+  - the save callback was registered before a game was loaded and silently dropped, so in-game saves never reached the app (no auto backups);
+  - an in-game save could freeze the tab while the partner overlay read memory: the core thread's `fsync` waited on IndexedDB through the main thread, which was waiting for the core. mGBA patch 0005 drops that `fsync`; the app already persists after each save;
+  - after a server restart the client gave up instead of rejoining.
+
 ## Phase 4: Co-op trainer battles (≈4–6 weeks)
 
 Detailed design doc first (based on the spike ADR). Then: invitations, server state machine, PREPARING (party selection), lockstep driver with adaptive input delay, checksums, dual-report result validation, guest write-back, EXP/evolution handling, bag restriction, disconnect grace + rollback, boss → campaign events. Gyms first, then E4/Champion/rival/admins, then route trainers.
