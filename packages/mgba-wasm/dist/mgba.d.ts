@@ -241,6 +241,15 @@ declare namespace mGBA {
     /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
     utWriteBytes(address: number, data: Uint8Array): number;
 
+    /**
+     * Unbound Together: where EWRAM, IWRAM, palette, VRAM, OAM and ROM live in the heap
+     * (empty when no game is running). Reading them needs no core interrupt.
+     */
+    utMemoryMap(): { bus: number; heap: number; size: number }[];
+
+    /** Unbound Together: copy heap bytes (see utMemoryMap); may observe a frame in progress. */
+    utReadHeap(heapAddress: number, length: number): Uint8Array;
+
     /** Unbound Together: freeze the game between utStepFrames calls (true) or resume normal play. False if no game thread yet. */
     utSetStepped(on: boolean): boolean;
 
