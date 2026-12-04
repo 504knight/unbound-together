@@ -47,11 +47,11 @@ Record the iPhone model, iOS version, and whether each check ran in Safari or th
 | Cross-origin isolated | Setup screen shows no "cross-origin isolated" error | Pass (game booted in Safari over mkcert HTTPS) |
 | Same in Home Screen app | Add to Home Screen, open it, repeat | Pass (game starts from the Home Screen app) |
 | ROM intake | Pick the .gba (or FireRed + .ups together); game starts | Pass |
-| Speed | Title screen and overworld run at full speed with no audio crackle | Not reported yet |
-| Audio | Music plays after the first tap; check with the silent switch both ways | Not reported yet |
+| Speed | Title screen and overworld run at full speed with no audio crackle | Pass ("runs smoothly") |
+| Audio | Music plays after the first tap; check with the silent switch both ways | Pass (music plays; silent switch not checked) |
 | Touch controls | D-pad diagonals, holding B to run, A/B together, L/R, Start/Select | Pass ("work reliably"; individual cases not itemized) |
 | Landscape | Rotate; screen and controls stay usable | Pass |
-| In-game save persists | Save in game, force-quit app, reopen, Continue | Pass for in-game save; force-quit → Continue not confirmed |
+| In-game save persists | Save in game, force-quit app, reopen, Continue | Pass (survived force-quit) |
 | Backups | Menu lists an "In-game save" backup after saving | |
 | Export/import | Export .sav to Files, import it back | |
 | Background | Switch apps for 1 min, return; game resumes, no lost save | |
