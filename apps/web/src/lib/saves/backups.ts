@@ -1,4 +1,4 @@
-export type BackupReason = 'auto' | 'manual' | 'before-import';
+export type BackupReason = 'auto' | 'manual' | 'before-import' | 'before-recipe';
 
 export interface BackupMeta {
 	id: string;

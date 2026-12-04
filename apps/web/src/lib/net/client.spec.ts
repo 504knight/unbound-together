@@ -21,7 +21,7 @@ class FakeSocket implements SocketLike {
 	closed = false;
 	onopen: (() => void) | null = null;
 	onmessage: ((ev: { data: ArrayBuffer | Uint8Array }) => void) | null = null;
-	onclose: (() => void) | null = null;
+	onclose: ((ev?: { code?: number }) => void) | null = null;
 	send(data: Uint8Array) {
 		this.sent.push(decode(data)!);
 	}
@@ -33,8 +33,8 @@ class FakeSocket implements SocketLike {
 			data: encode(create(EnvelopeSchema, { protocolVersion: 1, seq: BigInt(seq), payload }))
 		});
 	}
-	drop() {
-		this.onclose?.();
+	drop(code?: number) {
+		this.onclose?.(code === undefined ? undefined : { code });
 	}
 }
 
@@ -158,6 +158,91 @@ describe('NetClient', () => {
 		expect(s.client.state).toBe('room-lost');
 	});
 
+	it('says Hello again after a server restart when the player has an identity', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload.case).toBe('sessionResume');
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
+		});
+		s.last().drop(1008);
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(RECONNECT_MS[1]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'hello',
+			value: { userToken: 'me-token' }
+		});
+	});
+
+	it('keeps trying with Hello past the grace period when the player has an identity', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		for (let t = 0; t <= RESUME_GRACE_MS; t += 8000) {
+			s.advance(8000);
+			s.last().drop();
+		}
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(8000);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload.case).toBe('hello');
+	});
+
+	it('stops when its resume finds the session replaced (opened elsewhere while asleep)', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.SESSION_REPLACED, message: '' } as never
+		});
+		s.last().drop(1008);
+		expect(s.client.state).toBe('room-lost');
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(2);
+	});
+
+	it('counts seq from the new session after falling back to Hello', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().deliver({ case: 'pong', value: {} as never }, 40);
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
+		});
+		s.last().drop(1008);
+		s.advance(RECONNECT_MS[1]);
+		s.last().onopen?.();
+		s.last().deliver({ case: 'helloAck', value: { resumeToken: 'r2' } as never }, 1);
+		s.last().deliver({ case: 'roomState', value: { inviteCode: 'ABC234' } as never }, 2);
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'sessionResume',
+			value: { resumeToken: 'r2', lastSeq: 2n }
+		});
+	});
+
+	it('stops when the game was opened elsewhere instead of taking the session back', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop(1008);
+		expect(s.client.state).toBe('room-lost');
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(1);
+	});
+
 	it('gives up with room-lost once the server-side grace period has passed', () => {
 		const s = online();
 		s.last().drop();
@@ -180,6 +265,24 @@ describe('NetClient', () => {
 		s.last().onopen?.();
 		s.last().deliver({ case: 'resumeAck', value: {} as never });
 		expect(s.last().sent.map((e) => e.payload.case)).toEqual(['sessionResume', 'roomJoin']);
+	});
+
+	it('sends the stored player token in Hello and stores a new one', () => {
+		const s = setup();
+		s.store.set('ut-user', 'old-token');
+		s.client.connect('Ash', ROM);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'hello',
+			value: { userToken: 'old-token' }
+		});
+		s.last().deliver({ case: 'helloAck', value: { resumeToken: 'r', userToken: '' } as never }, 1);
+		expect(s.store.get('ut-user')).toBe('old-token');
+		s.last().deliver(
+			{ case: 'helloAck', value: { resumeToken: 'r', userToken: 'new-token' } as never },
+			2
+		);
+		expect(s.store.get('ut-user')).toBe('new-token');
 	});
 
 	it('remembers the session and room code under ut-net', () => {

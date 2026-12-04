@@ -18,14 +18,14 @@ func (c *clock) now() time.Time { return c.t }
 func TestCreateValidatesNameAndRom(t *testing.T) {
 	s := NewStore(time.Now)
 	for _, name := range []string{"", "   ", strings.Repeat("é", 21)} {
-		if _, _, _, err := s.Create(name, rom); !errors.Is(err, ErrBadName) {
+		if _, _, _, err := s.Create("u1", name, rom); !errors.Is(err, ErrBadName) {
 			t.Errorf("Create(%q) err = %v, want ErrBadName", name, err)
 		}
 	}
-	if _, _, _, err := s.Create("Ash", "NOTAHASH"); !errors.Is(err, ErrBadRom) {
+	if _, _, _, err := s.Create("u-ash", "Ash", "NOTAHASH"); !errors.Is(err, ErrBadRom) {
 		t.Errorf("bad rom err = %v", err)
 	}
-	sess, _, _, err := s.Create("  Ash  ", rom)
+	sess, _, _, err := s.Create("u-ash", "  Ash  ", rom)
 	if err != nil || sess.DisplayName != "Ash" || sess.RomSHA1 != rom {
 		t.Fatalf("Create = %+v, %v", sess, err)
 	}
@@ -33,7 +33,7 @@ func TestCreateValidatesNameAndRom(t *testing.T) {
 
 func TestTokensAreOpaqueAndStoredHashed(t *testing.T) {
 	s := NewStore(time.Now)
-	sess, token, resume, err := s.Create("Ash", rom)
+	sess, token, resume, err := s.Create("u-ash", "Ash", rom)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestTokensAreOpaqueAndStoredHashed(t *testing.T) {
 func TestResumeReplaysMissedMessagesInOrder(t *testing.T) {
 	c := &clock{time.Unix(0, 0)}
 	s := NewStore(c.now)
-	sess, _, resume, _ := s.Create("Ash", rom)
+	sess, _, resume, _ := s.Create("u-ash", "Ash", rom)
 	for i := 0; i < 4; i++ {
 		sess.Ring.Push(&pb.Envelope{})
 	}
@@ -67,7 +67,7 @@ func TestResumeReplaysMissedMessagesInOrder(t *testing.T) {
 func TestResumeExpiresAfterGrace(t *testing.T) {
 	c := &clock{time.Unix(0, 0)}
 	s := NewStore(c.now)
-	sess, _, resume, _ := s.Create("Ash", rom)
+	sess, _, resume, _ := s.Create("u-ash", "Ash", rom)
 	s.Disconnected(sess.ID)
 	c.t = c.t.Add(ResumeGrace + time.Second)
 	if _, _, err := s.Resume(resume, 0); !errors.Is(err, ErrResumeExpired) {
@@ -81,12 +81,12 @@ func TestResumeExpiresAfterGrace(t *testing.T) {
 func TestSweepDropsOnlyExpiredSessions(t *testing.T) {
 	c := &clock{time.Unix(0, 0)}
 	s := NewStore(c.now)
-	gone, token1, _, _ := s.Create("Ash", rom)
-	kept, token2, _, _ := s.Create("Misty", rom)
+	gone, token1, _, _ := s.Create("u-ash", "Ash", rom)
+	kept, token2, _, _ := s.Create("u-misty", "Misty", rom)
 	s.Disconnected(gone.ID)
 	c.t = c.t.Add(ResumeGrace + time.Second)
 	s.Disconnected(kept.ID)
-	if removed := s.Sweep(); len(removed) != 1 || removed[0] != gone.ID {
+	if removed := s.Sweep(); len(removed) != 1 || removed[0] != gone.UserID {
 		t.Fatalf("Sweep removed %v", removed)
 	}
 	if _, ok := s.ByToken(token1); ok {
@@ -99,7 +99,7 @@ func TestSweepDropsOnlyExpiredSessions(t *testing.T) {
 
 func TestByID(t *testing.T) {
 	s := NewStore(time.Now)
-	sess, _, _, _ := s.Create("Ash", rom)
+	sess, _, _, _ := s.Create("u-ash", "Ash", rom)
 	if got, ok := s.ByID(sess.ID); !ok || got != sess {
 		t.Fatal("ByID should find the session")
 	}
@@ -110,7 +110,7 @@ func TestByID(t *testing.T) {
 
 func TestResumeThatLostMessagesRemovesTheSession(t *testing.T) {
 	s := NewStore(time.Now)
-	sess, token, resume, _ := s.Create("Ash", rom)
+	sess, token, resume, _ := s.Create("u-ash", "Ash", rom)
 	for i := 0; i < RingSize+5; i++ {
 		sess.Ring.Push(&pb.Envelope{})
 	}
@@ -120,5 +120,35 @@ func TestResumeThatLostMessagesRemovesTheSession(t *testing.T) {
 	}
 	if _, ok := s.ByToken(token); ok {
 		t.Fatal("a session that can't be resumed must be removed, not left online")
+	}
+}
+
+func TestCreateReplacesTheUsersOlderSession(t *testing.T) {
+	s := NewStore(time.Now)
+	old, oldToken, oldResume, _ := s.Create("u-ash", "Ash", rom)
+	sess, _, _, err := s.Create("u-ash", "Ash", rom)
+	if err != nil || sess == old || sess.UserID != "u-ash" {
+		t.Fatalf("second Create = %+v, %v", sess, err)
+	}
+	if got, ok := s.ByUser("u-ash"); !ok || got != sess {
+		t.Fatal("ByUser should return the newest session")
+	}
+	if _, ok := s.ByToken(oldToken); ok {
+		t.Fatal("the replaced session's token still works")
+	}
+	if _, _, err := s.Resume(oldResume, 0); !errors.Is(err, ErrSessionReplaced) {
+		t.Fatalf("resuming the replaced session: err = %v, want ErrSessionReplaced", err)
+	}
+}
+
+func TestReplacedTokensAreForgottenAfterAWhile(t *testing.T) {
+	c := &clock{time.Unix(0, 0)}
+	s := NewStore(c.now)
+	_, _, oldResume, _ := s.Create("u-ash", "Ash", rom)
+	s.Create("u-ash", "Ash", rom)
+	c.t = c.t.Add(ReplacedMemory + time.Second)
+	s.Sweep()
+	if _, _, err := s.Resume(oldResume, 0); !errors.Is(err, ErrUnknownToken) {
+		t.Fatalf("err = %v, want ErrUnknownToken once the tombstone is swept", err)
 	}
 }

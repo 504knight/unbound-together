@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -11,11 +12,15 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
+	"unbound-together/server/internal/campaign"
+	"unbound-together/server/internal/db/dbtest"
 	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
+	"unbound-together/server/internal/users"
 )
 
 const rom = "b4776b82a4c7915d0fadeaa27e013523f99dfd94"
@@ -28,11 +33,23 @@ type client struct {
 
 func startServer(t *testing.T) string {
 	t.Helper()
+	return serve(t, dbtest.New(t))
+}
+
+// serve starts a fresh server (new sessions and room cache) on an existing database.
+func serve(t *testing.T, pool *pgxpool.Pool) string {
+	url, _ := serveGateway(t, pool)
+	return url
+}
+
+func serveGateway(t *testing.T, pool *pgxpool.Pool) (string, *Gateway) {
+	t.Helper()
 	sessions := session.NewStore(time.Now)
-	rooms := room.New(time.Now, rand.Reader)
-	srv := httptest.NewServer(New(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, rooms, time.Now, nil))
+	rooms := room.New(pool, time.Now, rand.Reader)
+	g := New(slog.New(slog.NewTextHandler(io.Discard, nil)), users.NewStore(pool), sessions, rooms, campaign.NewLog(pool), time.Now, nil)
+	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
-	return "ws" + strings.TrimPrefix(srv.URL, "http")
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), g
 }
 
 func dial(t *testing.T, url string) *client {
@@ -89,8 +106,14 @@ func (c *client) must(d time.Duration) *pb.Envelope {
 }
 
 func hello(t *testing.T, url, name string) (*client, *pb.HelloAck) {
+	return helloAs(t, url, name, "")
+}
+
+// helloAs says Hello with a persistent user token ("" for a new player).
+func helloAs(t *testing.T, url, name, userToken string) (*client, *pb.HelloAck) {
+	t.Helper()
 	c := dial(t, url)
-	c.send(&pb.Envelope{Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: name, RomSha1: rom}}})
+	c.send(&pb.Envelope{Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: name, RomSha1: rom, UserToken: userToken}}})
 	ack := c.must(2 * time.Second).GetHelloAck()
 	if ack == nil {
 		t.Fatal("expected HelloAck")
@@ -100,18 +123,24 @@ func hello(t *testing.T, url, name string) (*client, *pb.HelloAck) {
 
 // pair returns two clients in one room.
 func pair(t *testing.T, url string) (a, b *client, aAck *pb.HelloAck, code string) {
+	a, b, aAck, _, code = pairAcks(t, url)
+	return a, b, aAck, code
+}
+
+func pairAcks(t *testing.T, url string) (a, b *client, aAck, bAck *pb.HelloAck, code string) {
 	a, aAck = hello(t, url, "Ash")
-	b, _ = hello(t, url, "Misty")
+	b, bAck = hello(t, url, "Misty")
 	a.send(&pb.Envelope{Payload: &pb.Envelope_RoomCreate{RoomCreate: &pb.RoomCreate{}}})
-	code = a.must(2 * time.Second).GetRoomState().GetInviteCode()
+	code = roomStateOf(t, a).GetInviteCode()
 	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}})
-	if n := len(b.must(2 * time.Second).GetRoomState().GetMembers()); n != 2 {
+	if n := len(roomStateOf(t, b).GetMembers()); n != 2 {
 		t.Fatalf("B sees %d members", n)
 	}
-	if n := len(a.must(2 * time.Second).GetRoomState().GetMembers()); n != 2 {
+	next(t, b, campaignStatus) // a joiner gets the campaign after the room
+	if n := len(roomStateOf(t, a).GetMembers()); n != 2 {
 		t.Fatalf("A sees %d members", n)
 	}
-	return a, b, aAck, code
+	return a, b, aAck, bAck, code
 }
 
 func state(x int32) *pb.Envelope {
@@ -184,6 +213,7 @@ func TestResumeKeepsTheRoomAndReplaysMissedMessages(t *testing.T) {
 	b.must(2 * time.Second)
 	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}})
 	b.must(2 * time.Second)
+	next(t, b, campaignStatus)
 
 	a2 := dial(t, url)
 	a2.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{
@@ -238,5 +268,173 @@ func TestResumeOverAHalfOpenConnectionIsPromptAndInOrder(t *testing.T) {
 	}
 	if want != a.lastSeq+4 {
 		t.Fatalf("received reliable seqs up to %d, want 3 after %d", want-1, a.lastSeq)
+	}
+}
+
+func TestSameUserTokenIsOneUserAndTheOldConnectionCloses(t *testing.T) {
+	url := startServer(t)
+	first, ack := hello(t, url, "Ash")
+	if ack.UserId == "" || ack.UserToken == "" {
+		t.Fatalf("a new player gets a user id and token: %+v", ack)
+	}
+	_, again := helloAs(t, url, "Ash", ack.UserToken)
+	if again.UserId != ack.UserId || again.UserToken != "" {
+		t.Fatalf("same token: user %q token %q, want user %q and no new token", again.UserId, again.UserToken, ack.UserId)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var err error
+	for err == nil {
+		_, _, err = first.ws.Read(ctx)
+	}
+	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("older connection: err = %v, want close %v (opened elsewhere)", err, websocket.StatusPolicyViolation)
+	}
+}
+
+// A device that was asleep when the player opened the game elsewhere must not take the
+// session back: its resume is answered SESSION_REPLACED, not "unknown session".
+func TestResumeOfAReplacedSessionSaysReplaced(t *testing.T) {
+	url := startServer(t)
+	first, ack := hello(t, url, "Ash")
+	first.ws.Close(websocket.StatusNormalClosure, "phone asleep")
+	helloAs(t, url, "Ash", ack.UserToken)
+
+	stale := dial(t, url)
+	stale.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{ResumeToken: ack.ResumeToken}}})
+	if e := stale.must(2 * time.Second).GetError(); e.GetCode() != pb.ErrorCode_ERROR_CODE_SESSION_REPLACED {
+		t.Fatalf("stale resume: got %v, want SESSION_REPLACED", e)
+	}
+}
+
+func roomStateOf(t *testing.T, c *client) *pb.RoomState {
+	t.Helper()
+	for {
+		env := c.must(2 * time.Second)
+		if st := env.GetRoomState(); st != nil {
+			return st
+		}
+	}
+}
+
+func TestReloadRejoinsRoomAutomatically(t *testing.T) {
+	url := startServer(t)
+	a, _, aAck, code := pair(t, url)
+	a.ws.Close(websocket.StatusNormalClosure, "reload")
+	again, _ := helloAs(t, url, "Ash", aAck.UserToken)
+	st := roomStateOf(t, again)
+	if st.InviteCode != code || len(st.Members) != 2 {
+		t.Fatalf("after reload: %v; want room %s with 2 members", st, code)
+	}
+}
+
+func TestServerRestartKeepsRooms(t *testing.T) {
+	pool := dbtest.New(t)
+	_, _, aAck, code := pair(t, serve(t, pool))
+	again, _ := helloAs(t, serve(t, pool), "Ash", aAck.UserToken)
+	st := roomStateOf(t, again)
+	online := map[string]bool{}
+	for _, m := range st.Members {
+		online[m.DisplayName] = m.Online
+	}
+	if st.InviteCode != code || len(online) != 2 || !online["Ash"] || online["Misty"] {
+		t.Fatalf("after restart: %v; want room %s, Ash online, Misty offline", st, code)
+	}
+}
+
+// next returns the next message for which pick is non-nil, skipping others.
+func next[T any](t *testing.T, c *client, pick func(*pb.Envelope) T) T {
+	t.Helper()
+	var zero T
+	for {
+		env := c.recv(2 * time.Second)
+		if env == nil {
+			t.Fatalf("no %T arrived", zero)
+		}
+		if v := pick(env); any(v) != any(zero) {
+			return v
+		}
+	}
+}
+
+func campaignEvent(e *pb.Envelope) *pb.CampaignEvent   { return e.GetCampaignEvent() }
+func campaignStatus(e *pb.Envelope) *pb.CampaignStatus { return e.GetCampaignStatus() }
+
+func TestOfflineMemberCatchesUp(t *testing.T) {
+	url, g := serveGateway(t, dbtest.New(t))
+	_, b, _, bAck, code := pairAcks(t, url)
+	b.ws.Close(websocket.StatusNormalClosure, "gone for days")
+	for i, recipe := range []string{"gym-1", "gym-2"} {
+		if _, created, err := g.Emit(context.Background(), code, "gym:"+recipe[4:], recipe); err != nil || !created {
+			t.Fatalf("emit %d: created %v, err %v", i, created, err)
+		}
+	}
+	back, _ := helloAs(t, url, "Misty", bAck.UserToken)
+	st := next(t, back, campaignStatus)
+	if st.HeadVersion != 2 || st.AckedVersion != 0 {
+		t.Fatalf("status %v; want head 2, acked 0", st)
+	}
+	for want := uint64(1); want <= 2; want++ {
+		if e := next(t, back, campaignEvent); e.Version != want || e.RecipeId != fmt.Sprintf("gym-%d", want) {
+			t.Fatalf("event %v; want version %d", e, want)
+		}
+	}
+}
+
+func TestDuplicateEmitBroadcastsOnce(t *testing.T) {
+	url, g := serveGateway(t, dbtest.New(t))
+	a, _, _, code := pair(t, url)
+	first, _, _ := g.Emit(context.Background(), code, "gym:1", "gym-1")
+	again, created, err := g.Emit(context.Background(), code, "gym:1", "gym-1")
+	if err != nil || created || again.Version != first.Version {
+		t.Fatalf("duplicate emit = %+v, created %v, %v", again, created, err)
+	}
+	events := 0
+	for env := a.recv(500 * time.Millisecond); env != nil; env = a.recv(500 * time.Millisecond) {
+		if env.GetCampaignEvent() != nil {
+			events++
+		}
+	}
+	if events != 1 {
+		t.Fatalf("A received %d CampaignEvents, want 1", events)
+	}
+}
+
+func TestAckMovesOnlyOwnAck(t *testing.T) {
+	url, g := serveGateway(t, dbtest.New(t))
+	a, _, aAck, bAck, code := pairAcks(t, url)
+	g.Emit(context.Background(), code, "gym:1", "gym-1")
+	next(t, a, campaignEvent)
+	a.send(&pb.Envelope{Payload: &pb.Envelope_CampaignAck{CampaignAck: &pb.CampaignAck{AppliedVersion: 1}}})
+	campaignID, _, _ := g.rooms.CampaignByCode(context.Background(), code)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, acked, _ := g.campaigns.Status(context.Background(), campaignID, aAck.UserId)
+		if acked == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("A's ack was not recorded")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, acked, _ := g.campaigns.Status(context.Background(), campaignID, bAck.UserId); acked != 0 {
+		t.Fatalf("B's ack = %d, want 0", acked)
+	}
+}
+
+func TestAckAheadRejected(t *testing.T) {
+	a, _, _, _ := pair(t, startServer(t))
+	a.send(&pb.Envelope{Payload: &pb.Envelope_CampaignAck{CampaignAck: &pb.CampaignAck{AppliedVersion: 5}}})
+	if e := next(t, a, func(e *pb.Envelope) *pb.Error { return e.GetError() }); e.Code != pb.ErrorCode_ERROR_CODE_BAD_MESSAGE {
+		t.Fatalf("error %v; want BAD_MESSAGE", e)
+	}
+}
+
+func TestAckOutsideARoomIsRejected(t *testing.T) {
+	a, _ := hello(t, startServer(t), "Ash")
+	a.send(&pb.Envelope{Payload: &pb.Envelope_CampaignAck{CampaignAck: &pb.CampaignAck{AppliedVersion: 0}}})
+	if e := next(t, a, func(e *pb.Envelope) *pb.Error { return e.GetError() }); e.Code != pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM {
+		t.Fatalf("error %v; want NOT_IN_ROOM", e)
 	}
 }

@@ -1,0 +1,22 @@
+// Package db opens the Postgres pool and applies the embedded schema migrations.
+// Postgres holds only durable facts: users, rooms, campaigns, events and acks.
+package db
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Open connects to url (DATABASE_URL) and checks the connection.
+func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}

@@ -4,10 +4,12 @@
  */
 import type { MainState } from './main-struct';
 import type { PlayerState } from './player-state';
+import { FLAG_BADGE, FLAG_SYS_POKEMON_GET, readFlag } from './flags';
 import { decodePartyMon, PARTY_MON_SIZE } from './pokemon';
 import { BATTLE_MON_SIZE, candidate, codeAnchor } from './symbols';
 
 export type Read = (address: number, length: number) => Uint8Array;
+export type Write = (address: number, data: Uint8Array) => void;
 
 export interface CheckResult {
 	symbol: string;
@@ -26,12 +28,19 @@ const EWRAM_START = 0x02000000;
 const EWRAM_END = 0x0203ffff;
 
 const hex = (n: number) => `0x${n.toString(16)}`;
-const u32 = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+const u32 = (bytes: Uint8Array) =>
+	new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
 
 export function checkParty(read: Read, fixture: string): CheckResult[] {
 	const count = read(candidate('gPlayerPartyCount').address, 1)[0];
 	const results: CheckResult[] = [
-		{ symbol: 'gPlayerPartyCount', check: 'count is 1..6', fixture, observed: String(count), pass: count >= 1 && count <= 6 }
+		{
+			symbol: 'gPlayerPartyCount',
+			check: 'count is 1..6',
+			fixture,
+			observed: String(count),
+			pass: count >= 1 && count <= 6
+		}
 	];
 	const base = candidate('gPlayerParty').address;
 	for (let slot = 0; slot < 6; slot++) {
@@ -41,7 +50,9 @@ export function checkParty(read: Read, fixture: string): CheckResult[] {
 			symbol: 'gPlayerParty',
 			check: `slot ${slot} ${expectMon ? 'decodes' : 'is empty'}`,
 			fixture,
-			observed: mon ? `species ${mon.species} lv ${mon.level} hp ${mon.hp}/${mon.maxHp} (${mon.layout})` : 'empty',
+			observed: mon
+				? `species ${mon.species} lv ${mon.level} hp ${mon.hp}/${mon.maxHp} (${mon.layout})`
+				: 'empty',
 			pass: expectMon === (mon !== null)
 		});
 	}
@@ -61,16 +72,23 @@ export function checkSaveBlockPointers(read: Read, fixture: string): CheckResult
 	});
 }
 
-export function checkBattleFlags(read: Read, fixture: string, inTrainerBattle: boolean): CheckResult {
+export function checkBattleFlags(
+	read: Read,
+	fixture: string,
+	inTrainerBattle: boolean
+): CheckResult {
 	const flags = u32(read(candidate('gBattleTypeFlags').address, 4));
 	return {
 		symbol: 'gBattleTypeFlags',
-		check: inTrainerBattle ? 'trainer (0x8) + is-master (0x4) set, link (0x2) clear' : 'link bit (0x2) clear',
+		check: inTrainerBattle
+			? 'trainer (0x8) + is-master (0x4) set, link (0x2) clear'
+			: 'link bit (0x2) clear',
 		fixture,
 		observed: hex(flags),
 		pass:
 			(flags & BATTLE_TYPE_LINK) === 0 &&
-			(!inTrainerBattle || ((flags & BATTLE_TYPE_TRAINER) !== 0 && (flags & BATTLE_TYPE_IS_MASTER) !== 0))
+			(!inTrainerBattle ||
+				((flags & BATTLE_TYPE_TRAINER) !== 0 && (flags & BATTLE_TYPE_IS_MASTER) !== 0))
 	};
 }
 
@@ -85,7 +103,12 @@ export function checkEnemyLead(read: Read, fixture: string): CheckResult {
 	};
 }
 
-export function checkMainCounter(before: MainState, after: MainState, frames: number, fixture: string): CheckResult {
+export function checkMainCounter(
+	before: MainState,
+	after: MainState,
+	frames: number,
+	fixture: string
+): CheckResult {
 	const delta = (after.vblankCounter2 - before.vblankCounter2) >>> 0;
 	return {
 		symbol: 'gMain',
@@ -125,7 +148,8 @@ export function checkBattleMons(read: Read, fixture: string): CheckResult[] {
 	for (let bank = 0; bank < Math.min(count, 4); bank++) {
 		const slot = indexes.getUint16(bank * 2, true);
 		const party = candidate(bank % 2 === 0 ? 'gPlayerParty' : 'gEnemyParty').address;
-		const mon = slot < 6 ? decodePartyMon(read(party + slot * PARTY_MON_SIZE, PARTY_MON_SIZE)) : null;
+		const mon =
+			slot < 6 ? decodePartyMon(read(party + slot * PARTY_MON_SIZE, PARTY_MON_SIZE)) : null;
 		const bytes = read(candidate('gBattleMons').address + bank * BATTLE_MON_SIZE, 2);
 		const species = bytes[0] | (bytes[1] << 8);
 		results.push({
@@ -143,7 +167,11 @@ export function checkBattleMons(read: Read, fixture: string): CheckResult[] {
 export const DIR_EAST = 4;
 
 /** Holding Right on open ground moves the player east on the same map and turns it east. */
-export function checkPlayerStep(before: PlayerState | null, after: PlayerState | null, fixture: string): CheckResult {
+export function checkPlayerStep(
+	before: PlayerState | null,
+	after: PlayerState | null,
+	fixture: string
+): CheckResult {
 	const pass =
 		before !== null &&
 		after !== null &&
@@ -152,7 +180,8 @@ export function checkPlayerStep(before: PlayerState | null, after: PlayerState |
 		after.mapGroup === before.mapGroup &&
 		after.mapNum === before.mapNum &&
 		after.facing === DIR_EAST;
-	const show = (p: PlayerState | null) => (p ? `map ${p.mapGroup}.${p.mapNum} (${p.x}, ${p.y}) facing ${p.facing}` : 'null');
+	const show = (p: PlayerState | null) =>
+		p ? `map ${p.mapGroup}.${p.mapNum} (${p.x}, ${p.y}) facing ${p.facing}` : 'null';
 	return {
 		symbol: 'gEventObjects',
 		check: 'holding Right moves the player ≥1 tile east and faces it east',
@@ -160,4 +189,32 @@ export function checkPlayerStep(before: PlayerState | null, after: PlayerState |
 		observed: `${show(before)} → ${show(after)}`,
 		pass
 	};
+}
+
+/**
+ * SaveBlock1 flag layout: a save with a party has FLAG_SYS_POKEMON_GET set, and the set
+ * badge flags match the badges the trainer card shows (expectedBadges, from the owner).
+ */
+export function checkFlagLayout(
+	read: Read,
+	fixture: string,
+	expectedBadges: number
+): CheckResult[] {
+	const set = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => readFlag(read, FLAG_BADGE(n)));
+	return [
+		{
+			symbol: 'SaveBlock1.flags',
+			check: 'FLAG_SYS_POKEMON_GET (0x828) is set in a save with a party',
+			fixture,
+			observed: String(readFlag(read, FLAG_SYS_POKEMON_GET)),
+			pass: readFlag(read, FLAG_SYS_POKEMON_GET)
+		},
+		{
+			symbol: 'SaveBlock1.flags',
+			check: `badge flags 0x820–0x827 match the trainer card (${expectedBadges})`,
+			fixture,
+			observed: `badges ${set.join(', ') || 'none'} set (${set.length})`,
+			pass: set.length === expectedBadges
+		}
+	];
 }

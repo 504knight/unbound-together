@@ -19,6 +19,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	private m: Module | null = null;
 	private romName: string | null = null;
 	private saveListeners = new Set<(save: Uint8Array) => void>();
+	private readonly flushListeners = new Set<() => void>();
 	private persistTimer: ReturnType<typeof setTimeout> | null = null;
 	private stepped = false;
 	private stepping = false;
@@ -45,9 +46,6 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 			restoreAutoSaveStateOnLoad: false,
 			rewindEnable: false
 		});
-		this.m.addCoreCallbacks({
-			saveDataUpdatedCallback: () => this.handleSaveWritten()
-		});
 	}
 
 	hasRom(name: string): boolean {
@@ -66,6 +64,8 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		if (this.stepped) this.mod.utSetStepped(false);
 		this.stepped = false;
 		if (!this.mod.loadGame(`${GAMES}/${name}`)) throw new Error(`Failed to load ${name}`);
+		// The core attaches callbacks only to a loaded game: registered before, they are dropped.
+		this.mod.addCoreCallbacks({ saveDataUpdatedCallback: () => this.handleSaveWritten() });
 	}
 
 	pause(): void {
@@ -92,6 +92,15 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		this.mod.FS.writeFile(saveNameFor(name), save);
 		await this.persist();
 		this.start(name);
+	}
+
+	/**
+	 * The core just wrote the game's save file. Fires at once, on the main thread, before the
+	 * save settles and is persisted: what the game saved is what it had before this moment.
+	 */
+	onSaveFlushed(cb: () => void): () => void {
+		this.flushListeners.add(cb);
+		return () => this.flushListeners.delete(cb);
 	}
 
 	onSaveWritten(cb: (save: Uint8Array) => void): () => void {
@@ -152,7 +161,8 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	setKeys(mask: number): void {
-		if (!Number.isInteger(mask) || mask < 0 || mask > 0x3ff) throw new Error(`Invalid key mask: ${mask}`);
+		if (!Number.isInteger(mask) || mask < 0 || mask > 0x3ff)
+			throw new Error(`Invalid key mask: ${mask}`);
 		this.mod.utSetKeys(mask);
 	}
 
@@ -187,6 +197,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	private handleSaveWritten(): void {
+		for (const cb of this.flushListeners) cb();
 		// The core may write the save in several chunks; settle before persisting.
 		if (this.persistTimer) clearTimeout(this.persistTimer);
 		this.persistTimer = setTimeout(async () => {

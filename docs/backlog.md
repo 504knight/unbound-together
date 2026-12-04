@@ -14,12 +14,28 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From Plan B (2026-12-04)
 
-- [ ] **Lint drift from earlier phases.** `prettier --check` fails on 26 older files, and `eslint` reports 3 errors (`+page.svelte` `svelte:window` handlers typed `any`; `session.spec.ts` `require-await`). Run `prettier --write` in a commit of its own, and fix the 3 errors.
-- [ ] **A page reload leaves the room.** `NetClient.connect` always starts a new session, so that a second tab can't take over the first one's session. After a reload, the player rejoins with the stored code (the panel prefills it). Phase 3 accounts could resume across reloads.
+- [ ] **Lint drift from earlier phases.** `prettier --check` fails on 26 older files, and `eslint .` reports 23 errors in 8 files that predate Phase 3 (`mgba.ts`, `+page.svelte` `svelte:window` handlers, `session.spec.ts`, `intake.spec.ts`, `saves/store.ts`, `service-worker.ts`, the dev pages). Run `prettier --write` in a commit of its own, and fix the errors.
 - [ ] **Invite codes use `byte % 31`**, a slight bias over 31⁶ codes. Use rejection sampling if codes ever need to be unguessable.
 - [ ] **Overlay smoothness is checked by unit tests only.** The desktop check used still screenshots. Check by eye on the phones that the marker moves smoothly while walking and running.
 - [ ] **Native partner sprite** (ADR 0002): needs a collision-free object and a save-safe path. Revisit after Phase 4 if wanted.
 - [ ] **`gSpriteCoordOffsetX/Y` are unverified** (static references only). They are not used yet.
+
+## From Phase 3 (2026-12-04)
+
+- [ ] **Find Unbound's expanded flag/var storage.** Every gym script also sets flags (leader 0x16CD+, story) and vars (0x5011) that live outside vanilla `SaveBlock1`. Until they are located and verified, all 8 gym recipes stay `candidate` and no gym is shared in production. See `docs/research/gym-recipes.md`.
+- [ ] **Gym trainer flags.** The scripts set "beaten" flags for each gym's trainers; find their base and decide whether recipes should set them.
+- [ ] **Verify vars in the game.** `VARS_STATUS` is `candidate` (`apps/web/src/lib/game/flags.ts`); the applier refuses var writes outside dev until this is verified like the flags were.
+- [ ] **Invite codes never expire.** Rooms live in Postgres and `Sweep` only evicts memory, so an empty room's code keeps working. Decide on an expiry (e.g. 30 days without a member online) and a cleanup job.
+- [ ] **The takeover message is wrong.** The tab that lost its session to another tab or device says "Room closed. You can keep playing on your own." It should say the game was opened elsewhere.
+- [ ] **Applier progress lives only in memory.** After a reload the applier re-applies everything past the last ack (correct, since unsaved writes are gone), but it re-shows the toast and takes another backup each time.
+- [ ] **A rejected Hello retries forever.** For a player with `ut-user`, `BAD_VERSION` or `BAD_MESSAGE` before going online (e.g. after a protocol bump) shows "Reconnecting…" and retries every 8 s. Stop and say the app needs updating (`apps/web/src/lib/net/client.ts`).
+- [ ] **`CampaignAck` names no campaign.** An ack still in flight when the player switches rooms would land on the new room's campaign and skip its early events. Add the invite code or campaign id and check it (`campaign.proto`, `gateway.go`).
+- [ ] **`Emit` reads the members before appending.** A join that commits in between misses the event until its next Hello. Append first, then read the members (`gateway.go`).
+- [ ] **The recipe write is not atomic.** `isSafe`, the marker read and the flag byte's read-modify-write are separate core interrupts, and the 8 badge flags share one byte. Pause the core around them or add an OR-mask write (`applier.ts`, `flags.ts`).
+- [ ] **`tick()` errors are unhandled** in `+page.svelte`. Catch them and show them as a block.
+- [ ] **The "waiting for an app update" message is only in the menu.** Toast once when a block starts.
+- [ ] **A player whose partner abandons the room stays in it** (`UNIQUE(user_id)`) until they leave. Consider offering to leave when the partner has been gone for long.
+- [ ] **The ack is decided at the save flush, not from the save file.** Safe in practice (the game saves from its menu), but parsing the flag from the exported `.sav` would make it exact. Do it before verifying the first recipe on iOS, where the timing is slower.
 
 ## Open questions
 

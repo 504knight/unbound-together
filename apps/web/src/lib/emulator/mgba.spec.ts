@@ -88,3 +88,40 @@ describe('MgbaCore.stepFrames', () => {
 		await expect(core.stepFrames(1, 20)).rejects.toThrow(/timed out/);
 	});
 });
+
+describe('MgbaCore.start', () => {
+	it('attaches the save callback after the game loads (the core drops it before)', () => {
+		const calls: string[] = [];
+		const core = coreWith({
+			...fakeModule(),
+			loadGame: () => (calls.push('loadGame'), true),
+			addCoreCallbacks: () => void calls.push('addCoreCallbacks')
+		} as never);
+		core.start('unbound.gba');
+		expect(calls).toEqual(['loadGame', 'addCoreCallbacks']);
+	});
+});
+
+describe('MgbaCore save callbacks', () => {
+	it('reports the flush at once and the save after it settles', async () => {
+		let coreCallback = () => {};
+		const core = coreWith({
+			...fakeModule(),
+			loadGame: () => true,
+			addCoreCallbacks: (cbs: { saveDataUpdatedCallback: () => void }) =>
+				void (coreCallback = cbs.saveDataUpdatedCallback),
+			FSSync: () => Promise.resolve(),
+			getSave: () => new Uint8Array(4),
+			quitGame: () => {}
+		} as never);
+		const seen: string[] = [];
+		core.onSaveFlushed(() => seen.push('flushed'));
+		core.onSaveWritten(() => seen.push('written'));
+		core.start('unbound.gba');
+		coreCallback();
+		expect(seen).toEqual(['flushed']);
+		await new Promise((r) => setTimeout(r, 600));
+		expect(seen).toEqual(['flushed', 'written']);
+		core.dispose();
+	});
+});

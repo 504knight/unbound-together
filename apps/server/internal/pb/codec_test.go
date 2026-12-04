@@ -45,8 +45,8 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 		{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: "ABC234"}}},
 		{Payload: &pb.Envelope_RoomLeave{RoomLeave: &pb.RoomLeave{}}},
 		{Payload: &pb.Envelope_RoomState{RoomState: &pb.RoomState{RoomId: "r", InviteCode: "ABC234",
-			Members: []*pb.Member{{SessionId: "a", DisplayName: "Ash", Online: true}}}}},
-		{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: "a", Online: true}}},
+			Members: []*pb.Member{{UserId: "a", DisplayName: "Ash", Online: true}}}}},
+		{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: "a", Online: true}}},
 		goldenEnvelope(),
 	}
 	for _, in := range payloads {

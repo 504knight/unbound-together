@@ -143,6 +143,11 @@ save_metadata(user_id, campaign_id, save_hash, play_time, badges_mask, updated_a
 - Versioning: `campaigns.version` increments in the same transaction as the event insert.
 - Catch-up: on connect the client sends its last applied version, and the server streams `version > n`. The client applies recipes at a safe point, then `CampaignAck`.
 - Players progressing at different times works naturally: events persist, and acks are per user.
+- **As built in Phase 3** (`apps/server/internal/db/migrations/0001_init.sql`):
+  - `event_id` is unique per campaign (`UNIQUE(campaign_id, event_id)`), not globally: the same gym is a separate event in each room's campaign.
+  - Events carry a `recipe_id` instead of `type`/`payload`; the recipe says what to write.
+  - The client does not send its version on connect. The server keeps each player's ack and sends `CampaignStatus{head, acked}` plus every event after `acked`.
+  - Not built yet: `sessions` (still in memory), `battles` (Phase 4) and `save_metadata`. `room_members` has no `role`, and `rooms`/`campaigns` carry `rom_sha1` instead of `rom_profile_id`.
 
 ## 9. Saves
 

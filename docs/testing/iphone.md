@@ -82,3 +82,35 @@ Owner-run on two devices against the HTTPS server, using a build from before the
 | Lock one phone for 30 s, then unlock | Pass: it came back into the room without re-joining |
 | Lock one phone for more than 3 min | Pass: the room closed, both games kept running, and neither marker showed. The "Room closed" text was only in the menu, so it was missed; it now also shows as a toast on the game screen. |
 
+## Phase 3 two-device check (pending)
+
+Run the production build over HTTPS with Postgres and the dev event endpoint:
+
+```sh
+docker compose up -d db
+pnpm build
+cd apps/server
+DATABASE_URL='postgres://ut:ut@127.0.0.1:5433/ut?sslmode=disable' UT_DEV_EVENTS=1 \
+  PORT=8443 WEB_DIR=../web/build \
+  TLS_CERT=~/.unbound-certs/cert.pem TLS_KEY=~/.unbound-certs/key.pem \
+  go run ./cmd/server
+```
+
+Send a shared event from the Mac (the endpoint only answers on loopback):
+
+```sh
+curl -sk -X POST https://127.0.0.1:8443/dev/campaign/events \
+  -H 'Content-Type: application/json' \
+  -d '{"invite_code":"ABC234","event_id":"gym:1","recipe_id":"gym-1"}'
+```
+
+Production builds apply no gym recipe yet (they are unverified), so a phone should show the event as waiting and change nothing in the game. Applying, saving, the ack and the takeover rule were checked on the desktop dev build. (Safari and the Home Screen app keep separate storage, so on one phone they are two different players.)
+
+| Check | Result |
+|---|---|
+| Reload a phone (Safari and Home Screen app): it is back in the room without re-joining | |
+| Restart the server: both phones come back into the room | |
+| Emit `gym:1`: Menu → Play together shows "Gym 1 badge is waiting for an app update"; the trainer card still has no badge | |
+| Lock one phone, emit `gym:2`, unlock: the menu shows "Shared progress: 0 of 2" | |
+| Save in the game while in a room with the partner's marker showing: no freeze, and Menu → Backups lists the save | |
+

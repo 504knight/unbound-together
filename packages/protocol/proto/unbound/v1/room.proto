@@ -11,7 +11,7 @@ message RoomJoin {
 message RoomLeave {}
 
 message Member {
-  string session_id = 1;
+  string user_id = 1;
   string display_name = 2;
   bool online = 3;
 }
@@ -24,6 +24,6 @@ message RoomState {
 }
 
 message MemberPresence {
-  string session_id = 1;
+  string user_id = 1;
   bool online = 2;
 }

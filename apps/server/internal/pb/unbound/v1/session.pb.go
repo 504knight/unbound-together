@@ -34,33 +34,38 @@ const (
 	ErrorCode_ERROR_CODE_ROM_MISMATCH    ErrorCode = 7
 	ErrorCode_ERROR_CODE_NOT_IN_ROOM     ErrorCode = 8
 	ErrorCode_ERROR_CODE_RESUME_EXPIRED  ErrorCode = 9
+	// The resume token belongs to a session that a newer Hello of the same player replaced
+	// (the game was opened in another tab or device). The client stops instead of taking over.
+	ErrorCode_ERROR_CODE_SESSION_REPLACED ErrorCode = 10
 )
 
 // Enum value maps for ErrorCode.
 var (
 	ErrorCode_name = map[int32]string{
-		0: "ERROR_CODE_UNSPECIFIED",
-		1: "ERROR_CODE_BAD_VERSION",
-		2: "ERROR_CODE_BAD_MESSAGE",
-		3: "ERROR_CODE_UNAUTHENTICATED",
-		4: "ERROR_CODE_RATE_LIMITED",
-		5: "ERROR_CODE_ROOM_NOT_FOUND",
-		6: "ERROR_CODE_ROOM_FULL",
-		7: "ERROR_CODE_ROM_MISMATCH",
-		8: "ERROR_CODE_NOT_IN_ROOM",
-		9: "ERROR_CODE_RESUME_EXPIRED",
+		0:  "ERROR_CODE_UNSPECIFIED",
+		1:  "ERROR_CODE_BAD_VERSION",
+		2:  "ERROR_CODE_BAD_MESSAGE",
+		3:  "ERROR_CODE_UNAUTHENTICATED",
+		4:  "ERROR_CODE_RATE_LIMITED",
+		5:  "ERROR_CODE_ROOM_NOT_FOUND",
+		6:  "ERROR_CODE_ROOM_FULL",
+		7:  "ERROR_CODE_ROM_MISMATCH",
+		8:  "ERROR_CODE_NOT_IN_ROOM",
+		9:  "ERROR_CODE_RESUME_EXPIRED",
+		10: "ERROR_CODE_SESSION_REPLACED",
 	}
 	ErrorCode_value = map[string]int32{
-		"ERROR_CODE_UNSPECIFIED":     0,
-		"ERROR_CODE_BAD_VERSION":     1,
-		"ERROR_CODE_BAD_MESSAGE":     2,
-		"ERROR_CODE_UNAUTHENTICATED": 3,
-		"ERROR_CODE_RATE_LIMITED":    4,
-		"ERROR_CODE_ROOM_NOT_FOUND":  5,
-		"ERROR_CODE_ROOM_FULL":       6,
-		"ERROR_CODE_ROM_MISMATCH":    7,
-		"ERROR_CODE_NOT_IN_ROOM":     8,
-		"ERROR_CODE_RESUME_EXPIRED":  9,
+		"ERROR_CODE_UNSPECIFIED":      0,
+		"ERROR_CODE_BAD_VERSION":      1,
+		"ERROR_CODE_BAD_MESSAGE":      2,
+		"ERROR_CODE_UNAUTHENTICATED":  3,
+		"ERROR_CODE_RATE_LIMITED":     4,
+		"ERROR_CODE_ROOM_NOT_FOUND":   5,
+		"ERROR_CODE_ROOM_FULL":        6,
+		"ERROR_CODE_ROM_MISMATCH":     7,
+		"ERROR_CODE_NOT_IN_ROOM":      8,
+		"ERROR_CODE_RESUME_EXPIRED":   9,
+		"ERROR_CODE_SESSION_REPLACED": 10,
 	}
 )
 
@@ -97,7 +102,10 @@ type Hello struct {
 	DisplayName  string                 `protobuf:"bytes,1,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	SessionToken string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
 	// SHA-1 of the player's ROM, lowercase hex. The ROM itself never leaves the device.
-	RomSha1       string `protobuf:"bytes,3,opt,name=rom_sha1,json=romSha1,proto3" json:"rom_sha1,omitempty"`
+	RomSha1 string `protobuf:"bytes,3,opt,name=rom_sha1,json=romSha1,proto3" json:"rom_sha1,omitempty"`
+	// The player's persistent identity, kept on the device. Empty (or unknown) creates a new
+	// player; HelloAck.user_token then carries the new token.
+	UserToken     string `protobuf:"bytes,4,opt,name=user_token,json=userToken,proto3" json:"user_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -153,11 +161,21 @@ func (x *Hello) GetRomSha1() string {
 	return ""
 }
 
+func (x *Hello) GetUserToken() string {
+	if x != nil {
+		return x.UserToken
+	}
+	return ""
+}
+
 type HelloAck struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	SessionToken  string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
-	ResumeToken   string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SessionId    string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	SessionToken string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	ResumeToken  string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	UserId       string                 `protobuf:"bytes,4,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// Set only when a new player was created: store it and send it in every later Hello.
+	UserToken     string `protobuf:"bytes,5,opt,name=user_token,json=userToken,proto3" json:"user_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +227,20 @@ func (x *HelloAck) GetSessionToken() string {
 func (x *HelloAck) GetResumeToken() string {
 	if x != nil {
 		return x.ResumeToken
+	}
+	return ""
+}
+
+func (x *HelloAck) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *HelloAck) GetUserToken() string {
+	if x != nil {
+		return x.UserToken
 	}
 	return ""
 }
@@ -457,16 +489,21 @@ var File_unbound_v1_session_proto protoreflect.FileDescriptor
 const file_unbound_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\x18unbound/v1/session.proto\x12\n" +
-	"unbound.v1\"j\n" +
+	"unbound.v1\"\x89\x01\n" +
 	"\x05Hello\x12!\n" +
 	"\fdisplay_name\x18\x01 \x01(\tR\vdisplayName\x12#\n" +
 	"\rsession_token\x18\x02 \x01(\tR\fsessionToken\x12\x19\n" +
-	"\brom_sha1\x18\x03 \x01(\tR\aromSha1\"q\n" +
+	"\brom_sha1\x18\x03 \x01(\tR\aromSha1\x12\x1d\n" +
+	"\n" +
+	"user_token\x18\x04 \x01(\tR\tuserToken\"\xa9\x01\n" +
 	"\bHelloAck\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
 	"\rsession_token\x18\x02 \x01(\tR\fsessionToken\x12!\n" +
-	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\"M\n" +
+	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\x12\x17\n" +
+	"\auser_id\x18\x04 \x01(\tR\x06userId\x12\x1d\n" +
+	"\n" +
+	"user_token\x18\x05 \x01(\tR\tuserToken\"M\n" +
 	"\rSessionResume\x12!\n" +
 	"\fresume_token\x18\x01 \x01(\tR\vresumeToken\x12\x19\n" +
 	"\blast_seq\x18\x02 \x01(\x04R\alastSeq\"0\n" +
@@ -478,7 +515,7 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\tclient_ms\x18\x01 \x01(\x03R\bclientMs\"L\n" +
 	"\x05Error\x12)\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x15.unbound.v1.ErrorCodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage*\xad\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage*\xce\x02\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ERROR_CODE_BAD_VERSION\x10\x01\x12\x1a\n" +
@@ -489,7 +526,9 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\x14ERROR_CODE_ROOM_FULL\x10\x06\x12\x1b\n" +
 	"\x17ERROR_CODE_ROM_MISMATCH\x10\a\x12\x1a\n" +
 	"\x16ERROR_CODE_NOT_IN_ROOM\x10\b\x12\x1d\n" +
-	"\x19ERROR_CODE_RESUME_EXPIRED\x10\tb\x06proto3"
+	"\x19ERROR_CODE_RESUME_EXPIRED\x10\t\x12\x1f\n" +
+	"\x1bERROR_CODE_SESSION_REPLACED\x10\n" +
+	"b\x06proto3"
 
 var (
 	file_unbound_v1_session_proto_rawDescOnce sync.Once

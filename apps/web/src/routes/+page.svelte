@@ -15,11 +15,15 @@
 	import Controls from '#lib/ui/Controls.svelte';
 	import PartnerOverlay from '#lib/ui/PartnerOverlay.svelte';
 	import RoomPanel from '#lib/ui/RoomPanel.svelte';
+	import CampaignPanel from '#lib/ui/CampaignPanel.svelte';
+	import { CampaignApplier, type ApplierState } from '#lib/campaign/applier.ts';
+	import { GYM_RECIPES } from '#lib/campaign/recipes.ts';
+	import { isSafePoint } from '#lib/game/safe-point.ts';
 	import { RoomController } from '#lib/coop/room.svelte.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
 	import { readPlayerState } from '#lib/game/player-state.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
-	import { NetClient, type SocketLike } from '#lib/net/client.ts';
+	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
 
 	const ROM_NAME = 'unbound.gba';
 
@@ -38,6 +42,11 @@
 	const core = new MgbaCore();
 	let room: RoomController | null = $state(null);
 	let joinCode = $state('');
+	let campaignState: ApplierState | null = $state(null);
+	// DEV only: apply recipes that are still 'candidate' (docs/research/gym-recipes.md).
+	const allowCandidates =
+		import.meta.env.DEV &&
+		new URLSearchParams(globalThis.location?.search ?? '').get('recipes') === 'candidate';
 
 	const isIos = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent ?? '');
 	const standalone =
@@ -52,7 +61,12 @@
 			mode = 'setup';
 			return;
 		}
-		core.onSaveWritten((save) => void addBackup(save, 'auto'));
+		core.onSaveFlushed(() => room?.campaign?.saveFlushed());
+		core.onSaveWritten((save) => {
+			void addBackup(save, 'auto');
+			room?.campaign?.saveWritten();
+			campaignState = room?.campaign?.state ?? null;
+		});
 		mode = core.hasRom(ROM_NAME) ? 'ready' : 'setup';
 		void requestPersistentStorage();
 		joinCode = (new URLSearchParams(location.search).get('join') ?? '').toUpperCase().slice(0, 6);
@@ -68,7 +82,34 @@
 			storage: localStorage
 		});
 		room = new RoomController(net, now);
+		const readMem = (a: number, n: number) => core.readBytes(a, n);
+		room.useCampaign(
+			() =>
+				new CampaignApplier({
+					read: readMem,
+					write: (a, d) => core.writeBytes(a, d),
+					isSafe: () => mode === 'playing' && !paused && isSafePoint(readMem),
+					backup: async () => {
+						const save = core.exportSave();
+						if (save) await addBackup(save, 'before-recipe');
+					},
+					sendAck: (v) => room?.ackCampaign(v),
+					recipes: GYM_RECIPES,
+					allowCandidates,
+					onApplied: (label) =>
+						flash(`${label} from your shared campaign was added. Save in the game to keep it.`)
+				})
+		);
+		// About every 30 frames: apply the next shared event when the game is idle.
+		const campaignTimer = setInterval(() => {
+			const campaign = room?.campaign;
+			if (!campaign) return void (campaignState = null);
+			if (mode === 'playing') void campaign.tick().then(() => (campaignState = campaign.state));
+			else campaignState = campaign.state;
+		}, 500);
+		stopCampaign = () => clearInterval(campaignTimer);
 	});
+	let stopCampaign = () => {};
 
 	// The room panel lives in the menu; say "Room closed" on the game screen too.
 	$effect(() => {
@@ -83,6 +124,7 @@
 		codeAnchor('BattleMainCB2');
 
 	onDestroy(() => {
+		stopCampaign();
 		room?.disconnect();
 		core.dispose();
 	});
@@ -91,6 +133,10 @@
 		error = '';
 		core.start(ROM_NAME);
 		mode = 'playing';
+		// A returning player (persistent identity) is back in their room without a click.
+		const name = localStorage.getItem('ut-name');
+		if (room && room.conn === 'idle' && name && localStorage.getItem(USER_TOKEN_KEY))
+			room.start(name, UNBOUND_2_1_1_1.sha1);
 		if (joinCode) flash(`To join room ${joinCode}, open Menu → Play together.`);
 	}
 
@@ -217,7 +263,8 @@
 	const reasonLabel: Record<BackupMeta['reason'], string> = {
 		auto: 'In-game save',
 		manual: 'Kept by you',
-		'before-import': 'Before replacing'
+		'before-import': 'Before replacing',
+		'before-recipe': 'Before shared progress'
 	};
 
 	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).
@@ -232,7 +279,9 @@
 		Object.assign(globalThis, {
 			__utDevBoot: async () =>
 				installAndPlay(new Uint8Array(await (await fetch('/__dev/rom')).arrayBuffer())),
-			__utCore: () => core
+			__utCore: () => core,
+			__utRoom: () => room,
+			__utRomSha1: UNBOUND_2_1_1_1.sha1
 		});
 	}
 </script>
@@ -314,6 +363,7 @@
 		<button class="row" onclick={togglePause}>{paused ? 'Resume game' : 'Pause game'}</button>
 		<h3>Play together</h3>
 		{#if room}<RoomPanel {room} romSha1={UNBOUND_2_1_1_1.sha1} {joinCode} />{/if}
+		{#if room?.code && campaignState}<CampaignPanel state={campaignState} />{/if}
 
 		<h3>Save file</h3>
 		<button class="row" onclick={exportSave}>Export save (.sav)</button>
