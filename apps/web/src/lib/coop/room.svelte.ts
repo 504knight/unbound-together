@@ -125,7 +125,7 @@ export class RoomController {
 		};
 	}
 
-	/** The partner's last valid sprite (ROM addresses), or null to draw the marker. */
+	/** The partner's current valid sprite, or null to draw the marker. */
 	partnerSprite(): SpriteRef | null {
 		return this.#cur && this.partner?.online ? this.#partnerSprite : null;
 	}
@@ -164,7 +164,7 @@ export class RoomController {
 				const incoming = sprite
 					? {
 							tiles: sprite.tiles,
-							palette: sprite.palette,
+							colors: sprite.colors,
 							width: sprite.width,
 							height: sprite.height,
 							hFlip: sprite.hFlip

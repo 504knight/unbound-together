@@ -105,7 +105,13 @@ describe('RoomController', () => {
 });
 
 describe('RoomController partner sprite', () => {
-	const sprite = { tiles: 0x08ef3ec8, palette: 0x08ef66c8, width: 32, height: 32, hFlip: false };
+	const sprite = {
+		tiles: 0x08ef3ec8,
+		colors: Uint8Array.from({ length: 32 }, (_, i) => i),
+		width: 32,
+		height: 32,
+		hFlip: false
+	};
 	const withSprite = (x: number, sp: unknown, mapNum = 1) =>
 		({ ...at(x), mapNum, sprite: sp }) as never;
 

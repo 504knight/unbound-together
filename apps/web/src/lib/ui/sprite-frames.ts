@@ -1,6 +1,7 @@
 /**
  * Decoded partner sprite frames, cached by SpriteRef. The pixels are read from this player's
- * own ROM (ADR 0003). A frame that can't be read or decoded is cached as null (marker).
+ * own ROM, the colours are the partner's (ADR 0003). A frame that can't be read or decoded is
+ * cached as null (marker).
  */
 import { decodeSprite, firstOpaqueRow } from '../game/sprite-decode';
 import type { SpriteRef } from '../game/sprite-ref';
@@ -20,8 +21,7 @@ export function spriteFrames(
 	const decode = (ref: SpriteRef): SpriteFrame | null => {
 		try {
 			const tiles = readRom(ref.tiles, (ref.width * ref.height) / 2);
-			const palette = readRom(ref.palette, 32);
-			const px = decodeSprite(tiles, palette, ref.width, ref.height, ref.hFlip);
+			const px = decodeSprite(tiles, ref.colors, ref.width, ref.height, ref.hFlip);
 			const img = document.createElement('canvas');
 			img.width = ref.width;
 			img.height = ref.height;
@@ -32,7 +32,8 @@ export function spriteFrames(
 		}
 	};
 	return (ref) => {
-		const key = `${ref.tiles}:${ref.palette}:${ref.width}:${ref.height}:${ref.hFlip}`;
+		const colors = Array.from(ref.colors, (b) => b.toString(16).padStart(2, '0')).join('');
+		const key = `${ref.tiles}:${colors}:${ref.width}:${ref.height}:${ref.hFlip}`;
 		const hit = frames.get(key);
 		if (hit !== undefined) return hit;
 		const img = decode(ref);

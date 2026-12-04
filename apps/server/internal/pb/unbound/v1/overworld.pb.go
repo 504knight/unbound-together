@@ -125,14 +125,15 @@ func (x *PlayerStateUpdate) GetSprite() *OverworldSprite {
 	return nil
 }
 
-// Untrusted: the receiver validates every field and reads ROM only.
+// Untrusted: the receiver validates every field. Pixels come from the receiver's own ROM;
+// colors are the sender's 16 palette colours (BGR555, 32 bytes), which players customise.
 type OverworldSprite struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Tiles         uint32                 `protobuf:"varint,1,opt,name=tiles,proto3" json:"tiles,omitempty"`
-	Palette       uint32                 `protobuf:"varint,2,opt,name=palette,proto3" json:"palette,omitempty"`
 	Width         uint32                 `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
 	Height        uint32                 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
 	HFlip         bool                   `protobuf:"varint,5,opt,name=h_flip,json=hFlip,proto3" json:"h_flip,omitempty"`
+	Colors        []byte                 `protobuf:"bytes,6,opt,name=colors,proto3" json:"colors,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -174,13 +175,6 @@ func (x *OverworldSprite) GetTiles() uint32 {
 	return 0
 }
 
-func (x *OverworldSprite) GetPalette() uint32 {
-	if x != nil {
-		return x.Palette
-	}
-	return 0
-}
-
 func (x *OverworldSprite) GetWidth() uint32 {
 	if x != nil {
 		return x.Width
@@ -202,6 +196,13 @@ func (x *OverworldSprite) GetHFlip() bool {
 	return false
 }
 
+func (x *OverworldSprite) GetColors() []byte {
+	if x != nil {
+		return x.Colors
+	}
+	return nil
+}
+
 var File_unbound_v1_overworld_proto protoreflect.FileDescriptor
 
 const file_unbound_v1_overworld_proto_rawDesc = "" +
@@ -216,13 +217,13 @@ const file_unbound_v1_overworld_proto_rawDesc = "" +
 	"\x06facing\x18\x05 \x01(\rR\x06facing\x12\x1a\n" +
 	"\bmovement\x18\x06 \x01(\rR\bmovement\x12\x14\n" +
 	"\x05frame\x18\a \x01(\rR\x05frame\x123\n" +
-	"\x06sprite\x18\b \x01(\v2\x1b.unbound.v1.OverworldSpriteR\x06sprite\"\x86\x01\n" +
+	"\x06sprite\x18\b \x01(\v2\x1b.unbound.v1.OverworldSpriteR\x06sprite\"\x8a\x01\n" +
 	"\x0fOverworldSprite\x12\x14\n" +
-	"\x05tiles\x18\x01 \x01(\rR\x05tiles\x12\x18\n" +
-	"\apalette\x18\x02 \x01(\rR\apalette\x12\x14\n" +
+	"\x05tiles\x18\x01 \x01(\rR\x05tiles\x12\x14\n" +
 	"\x05width\x18\x03 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x04 \x01(\rR\x06height\x12\x15\n" +
-	"\x06h_flip\x18\x05 \x01(\bR\x05hFlipb\x06proto3"
+	"\x06h_flip\x18\x05 \x01(\bR\x05hFlip\x12\x16\n" +
+	"\x06colors\x18\x06 \x01(\fR\x06colorsJ\x04\b\x02\x10\x03b\x06proto3"
 
 var (
 	file_unbound_v1_overworld_proto_rawDescOnce sync.Once

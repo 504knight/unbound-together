@@ -39,9 +39,9 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From the partner sprite (2026-12-04)
 
-- [ ] **Tint the partner at night.** The partner is drawn untinted, so in the evening and at night it is brighter than the scene. Fitting the local player's own palette gives the scene's per-channel tint (ADR 0003), which could be applied to the partner.
+- [ ] **Tint the partner at night.** The partner is drawn untinted, so in the evening and at night it is brighter than the scene. Comparing the local player's unfaded and hardware palettes gives the scene's tint (ADR 0003), which could be applied to the partner.
 - [ ] **Layering.** The sprite draws above roofs, tall grass and text boxes, as the marker did. Hiding it while a text box or menu is open would need a reliable signal; `sScriptContext2Enabled` is one candidate.
-- [ ] **Other looks, bikes and surfing are unobserved.** Only the default look on foot was checked. The palette fit and the sprite fields are generic, but check one other look and a bike on the phones.
+- [ ] **A girl's customised look, other hair styles, bikes and surfing are unobserved.** The default boy and one customised boy were checked. If a look's frames are built in RAM, the sender falls back to the marker; check a girl and a bike on the phones.
 - [ ] **Animation is sent at ≤ 10 Hz.** Walking frames change about every 133 ms, so the partner's steps can look choppy. If it shows on the phones, animate the walk on the receiver from movement instead.
 
 ## Open questions

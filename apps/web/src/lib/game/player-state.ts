@@ -66,7 +66,8 @@ function sameSprite(a: SpriteRef | undefined, b: SpriteRef | undefined): boolean
 	if (!a || !b) return a === b;
 	return (
 		a.tiles === b.tiles &&
-		a.palette === b.palette &&
+		a.colors.length === b.colors.length &&
+		a.colors.every((v, i) => v === b.colors[i]) &&
 		a.width === b.width &&
 		a.height === b.height &&
 		a.hFlip === b.hFlip

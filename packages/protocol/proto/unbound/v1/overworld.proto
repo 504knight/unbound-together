@@ -17,11 +17,13 @@ message PlayerStateUpdate {
   OverworldSprite sprite = 8;
 }
 
-// Untrusted: the receiver validates every field and reads ROM only.
+// Untrusted: the receiver validates every field. Pixels come from the receiver's own ROM;
+// colors are the sender's 16 palette colours (BGR555, 32 bytes), which players customise.
 message OverworldSprite {
+  reserved 2; // was palette (a ROM address); custom looks have none (ADR 0003)
   uint32 tiles = 1;
-  uint32 palette = 2;
   uint32 width = 3;
   uint32 height = 4;
   bool h_flip = 5;
+  bytes colors = 6;
 }
