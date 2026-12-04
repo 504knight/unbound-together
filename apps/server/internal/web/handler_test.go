@@ -12,6 +12,7 @@ func testSite() fstest.MapFS {
 		"index.html":                  {Data: []byte("<html>app</html>")},
 		"_app/immutable/entry/app.js": {Data: []byte("console.log(1)")},
 		"mgba.wasm":                   {Data: []byte("\x00asm")},
+		"manifest.webmanifest":        {Data: []byte("{}")},
 	}
 }
 
@@ -62,6 +63,13 @@ func TestWasmIsServedWithWasmContentType(t *testing.T) {
 	rec := get(t, NewHandler(testSite()), "/mgba.wasm")
 	if got := rec.Header().Get("Content-Type"); got != "application/wasm" {
 		t.Errorf("Content-Type = %q, want application/wasm", got)
+	}
+}
+
+func TestManifestIsServedWithManifestContentType(t *testing.T) {
+	rec := get(t, NewHandler(testSite()), "/manifest.webmanifest")
+	if got := rec.Header().Get("Content-Type"); got != "application/manifest+json" {
+		t.Errorf("Content-Type = %q, want application/manifest+json", got)
 	}
 }
 

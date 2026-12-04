@@ -11,8 +11,9 @@ import (
 )
 
 func init() {
-	// Not every OS mime table knows .wasm; streaming compilation requires it.
+	// Not every OS mime table knows these; wasm streaming compilation requires the first.
 	_ = mime.AddExtensionType(".wasm", "application/wasm")
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 }
 
 // NewHandler serves site (the SPA build output). Paths without a file extension
