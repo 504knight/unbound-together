@@ -36,8 +36,9 @@ function game(over: Partial<ApplierDeps> = {}) {
 		read,
 		write,
 		isSafe: () => g.safe,
-		backup: async () => {
+		backup: () => {
 			g.backups++;
+			return Promise.resolve();
 		},
 		sendAck: (v) => g.acks.push(v),
 		recipes: RECIPES,
@@ -82,8 +83,9 @@ describe('CampaignApplier', () => {
 
 	it('writes nothing if the game leaves the safe point during the backup', async () => {
 		const { g, applier } = game({
-			backup: async () => {
+			backup: () => {
 				g.safe = false;
+				return Promise.resolve();
 			}
 		});
 		applier.receive(ev(1, 'a'));
