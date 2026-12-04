@@ -182,3 +182,32 @@ It is a skill plus an MCP server (`reverse-engineer-anything`, `~/Projects/unbou
 | Engine layout, battle flow | CFRU (no license) | **Reference only** (facts, symbol addresses, behavior). Never copy code or ship CFRU-derived binaries without permission | No license + explicit author terms |
 | Species data | DPE (WTFPL) | **Optional reuse of data** (no graphics) | Permissive |
 | Behavioral reference | Link Cable | **Reproduce concepts only** | Proprietary; see `link-cable-reference.md` |
+
+---
+
+## Knowledge graph of the reference repos (2026-12-04)
+
+A graphify graph (the `graphifyy` Python package) of CFRU and the mGBA WASM fork lives beside the clones, at `~/Projects/unbound-research/graphify-out/graph.json`, outside this repo. It is code structure only: built from the source with no LLM, then with communities named. `CLAUDE.md` tells agents to query it.
+
+To rebuild it, clone the two repos into `~/Projects/unbound-research/` at the commits in the table above, then run:
+
+```bash
+cd ~/Projects/unbound-research
+for repo in Skeli789_Complete-Fire-Red-Upgrade thenick775_mgba-wasm; do
+  (cd "$repo/src" && graphify update .)
+  (cd "$repo/include" && graphify update .)
+  graphify merge-graphs "$repo/src/graphify-out/graph.json" "$repo/include/graphify-out/graph.json" \
+    --out "$repo/graphify-out/graph.json"
+  graphify label "$repo" --backend=claude-cli   # optional: names the communities
+done
+graphify merge-graphs \
+  Skeli789_Complete-Fire-Red-Upgrade/graphify-out/graph.json \
+  thenick775_mgba-wasm/graphify-out/graph.json \
+  --out graphify-out/graph.json
+```
+
+Only `src/` and `include/` are graphed: the rest is images, test movies and tooling. The other reference repos are left out on purpose:
+- `mgba-emu/mgba` has the same core as the WASM fork;
+- DPE is mostly data tables;
+- AdishAZ/Unbound has no license and contains a ROM;
+- REA is unrelated tooling.
