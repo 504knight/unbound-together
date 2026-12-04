@@ -28,3 +28,11 @@ export function decodeSprite(
 	}
 	return out;
 }
+
+/** The first row with any visible pixel, or height when the frame is empty. */
+export function firstOpaqueRow(rgba: Uint8ClampedArray, width: number, height: number): number {
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) if (rgba[(y * width + x) * 4 + 3] !== 0) return y;
+	}
+	return height;
+}

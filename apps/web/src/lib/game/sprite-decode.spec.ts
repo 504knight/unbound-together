@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSprite } from './sprite-decode';
+import { decodeSprite, firstOpaqueRow } from './sprite-decode';
 
 /** 16-colour BGR555 palette with colour i at index i. */
 function palette(colours: Record<number, number>): Uint8Array {
@@ -51,5 +51,19 @@ describe('decodeSprite', () => {
 		const px = decodeSprite(tiles, palette({ 1: RED }), 32, 32, true);
 		expect(rgbaAt(px, 32, 31, 0)).toEqual([255, 0, 0, 255]);
 		expect(rgbaAt(px, 32, 0, 0)[3]).toBe(0);
+	});
+});
+
+describe('firstOpaqueRow', () => {
+	it('finds the top of the drawn pixels (where the name label goes above)', () => {
+		const tiles = new Uint8Array((32 * 32) / 2);
+		tiles[32 + 5 * 4] = 0x10; // tile 1 (x 8–15), row 5
+		const px = decodeSprite(tiles, palette({ 1: RED }), 32, 32, false);
+		expect(firstOpaqueRow(px, 32, 32)).toBe(5);
+	});
+
+	it('is the full height for an empty frame', () => {
+		const px = decodeSprite(new Uint8Array(32), palette({}), 8, 8, false);
+		expect(firstOpaqueRow(px, 8, 8)).toBe(8);
 	});
 });

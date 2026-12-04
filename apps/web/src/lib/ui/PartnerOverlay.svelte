@@ -61,14 +61,17 @@
 		const cx = pos.x + 8;
 		const cy = pos.y + 8;
 		const ref = room.partnerSprite();
-		const img = ref && spriteImage(ref);
-		if (ref && img) {
+		const sprite = ref && spriteImage(ref);
+		if (ref && sprite) {
 			// Bottom centre of the sprite on the bottom centre of the partner's tile, as the game
 			// places the player (32×32 at OAM (104, 56) over the feet tile at (112, 72)).
 			const top = pos.y + 16 - ref.height;
 			ctx.imageSmoothingEnabled = false;
-			ctx.drawImage(img, cx - ref.width / 2, top);
-			label(ctx, name, cx, top + 6);
+			ctx.drawImage(sprite.img, cx - ref.width / 2, top);
+			// Baseline 4 px above the head: descenders and the outline reach ~2.25 px below it,
+			// leaving a clear gap. Measured per frame, since the empty space above the head
+			// differs between looks, bikes and surfing.
+			label(ctx, name, cx, top + sprite.headTop - 4);
 			return;
 		}
 		ctx.beginPath();
