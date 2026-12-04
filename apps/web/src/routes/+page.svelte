@@ -70,6 +70,11 @@
 		room = new RoomController(net, now);
 	});
 
+	// The room panel lives in the menu; say "Room closed" on the game screen too.
+	$effect(() => {
+		if (room?.conn === 'room-lost' && mode === 'playing') flash(room.error);
+	});
+
 	// Presence reads memory only while the game is running.
 	const readSelf = () =>
 		mode === 'playing' && !paused ? readPlayerState((a, n) => core.readBytes(a, n)) : null;

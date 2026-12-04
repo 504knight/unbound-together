@@ -70,3 +70,15 @@ Build: vendored thenick775/mgba `c0d1964` + patches 0001–0004, served over mkc
 | Controls, music, smoothness | Pass |
 | In-game save survives a force-quit (Home Screen app) | Pass; the existing Phase 1 save loaded |
 | Note | Safari and the Home Screen app keep separate storage, so Safari had the ROM but no save. "Continue playing" shows whenever a ROM is installed, even without a save. |
+
+## Phase 2B two-device check (2026-12-04)
+
+Owner-run on two devices against the HTTPS server, using a build from before the final review fixes (b876010, 8851cb4).
+
+| Check | Result |
+|---|---|
+| Create a room and join by link | Pass |
+| Each device shows the partner's marker | Pass |
+| Lock one phone for 30 s, then unlock | Pass: it came back into the room without re-joining |
+| Lock one phone for more than 3 min | Pass: the room closed, both games kept running, and neither marker showed. The "Room closed" text was only in the menu, so it was missed; it now also shows as a toast on the game screen. |
+
