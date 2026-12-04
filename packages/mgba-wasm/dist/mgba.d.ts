@@ -232,6 +232,15 @@ declare namespace mGBA {
   };
 
   export interface mGBAEmulator extends EmscriptenModule {
+    /**
+     * Unbound Together: copy `length` bytes of the emulated bus starting at `address`.
+     * Returns an empty array when no game is running.
+     */
+    utReadBytes(address: number, length: number): Uint8Array;
+
+    /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
+    utWriteBytes(address: number, data: Uint8Array): number;
+
     // custom methods from preamble
     /**
      * Attempts to automatically load cheats for the currently loaded game.

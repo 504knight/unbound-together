@@ -1,5 +1,6 @@
 import type { mGBAEmulator } from '@unbound-together/mgba-wasm';
-import type { EmulatorCore, GbaButton } from './types';
+import { assertMemoryRange } from './memory-range';
+import type { EmulatorCore, EmulatorDebug, GbaButton } from './types';
 
 type Module = mGBAEmulator & { FS: typeof FS };
 
@@ -9,7 +10,7 @@ const SAVES = '/data/saves';
 const saveNameFor = (romName: string) => `${SAVES}/${romName.replace(/\.[^.]+$/, '')}.sav`;
 
 /** Adapter over @unbound-together/mgba-wasm (packages/mgba-wasm). Requires a cross-origin-isolated page. */
-export class MgbaCore implements EmulatorCore {
+export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	private m: Module | null = null;
 	private romName: string | null = null;
 	private saveListeners = new Set<(save: Uint8Array) => void>();
@@ -95,6 +96,48 @@ export class MgbaCore implements EmulatorCore {
 		if (this.persistTimer) clearTimeout(this.persistTimer);
 		this.m?.quitGame();
 		this.m = null;
+	}
+
+	readBytes(address: number, length: number): Uint8Array {
+		assertMemoryRange(address, length);
+		const bytes = this.mod.utReadBytes(address, length);
+		if (bytes.length !== length) throw new Error('Read failed: no game is running');
+		return bytes;
+	}
+
+	writeBytes(address: number, data: Uint8Array): void {
+		assertMemoryRange(address, data.length);
+		if (this.mod.utWriteBytes(address, data) !== data.length) {
+			throw new Error('Write failed: no game is running');
+		}
+	}
+
+	setStepped(_on: boolean): void {
+		throw new Error('not implemented');
+	}
+
+	stepFrames(_n: number): Promise<void> {
+		return Promise.reject(new Error('not implemented'));
+	}
+
+	frameCount(): number {
+		throw new Error('not implemented');
+	}
+
+	setKeys(_mask: number): void {
+		throw new Error('not implemented');
+	}
+
+	setRtcFakeEpoch(_epochMs: number): void {
+		throw new Error('not implemented');
+	}
+
+	saveStateBytes(): Promise<Uint8Array> {
+		return Promise.reject(new Error('not implemented'));
+	}
+
+	loadStateBytes(_state: Uint8Array): Promise<void> {
+		return Promise.reject(new Error('not implemented'));
 	}
 
 	private handleSaveWritten(): void {

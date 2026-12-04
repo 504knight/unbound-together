@@ -38,3 +38,23 @@ export interface EmulatorCore {
 	persist(): Promise<void>;
 	dispose(): void;
 }
+
+/**
+ * Low-level access for probes, lockstep, and co-op battles (our mgba-wasm patches).
+ * Addresses are GBA bus addresses (EWRAM 0x02000000, IWRAM 0x03000000, ROM 0x08000000).
+ */
+export interface EmulatorDebug {
+	readBytes(address: number, length: number): Uint8Array;
+	writeBytes(address: number, data: Uint8Array): void;
+	/** Stepped mode freezes the game between explicit `stepFrames` calls. Off by default. */
+	setStepped(on: boolean): void;
+	/** Runs exactly `n` frames; requires stepped mode and no step in flight. */
+	stepFrames(n: number): Promise<void>;
+	frameCount(): number;
+	/** Sets the exact held-key mask (bit i = GBA_BUTTONS[i]) until changed. */
+	setKeys(mask: number): void;
+	/** Makes the cartridge clock advance with emulated frames from `epochMs`, not wall time. */
+	setRtcFakeEpoch(epochMs: number): void;
+	saveStateBytes(): Promise<Uint8Array>;
+	loadStateBytes(state: Uint8Array): Promise<void>;
+}
