@@ -11,7 +11,11 @@
 	import { routeKeys } from '#lib/coop/routing.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
-	import { diffSnapshots, readBattleSnapshot, type BattleSnapshot } from '#lib/game/battle-state.ts';
+	import {
+		diffSnapshots,
+		readBattleSnapshot,
+		type BattleSnapshot
+	} from '#lib/game/battle-state.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
 	import {
@@ -42,7 +46,8 @@
 		await core.init(canvas);
 		Object.assign(globalThis, { __utCoopCore: () => core, __utTrace: () => trace });
 		status = `Ready (${role})`;
-		if (params.get('autostart') === '1' && (role === 'host' || role === 'guest')) void startTwoTab();
+		if (params.get('autostart') === '1' && (role === 'host' || role === 'guest'))
+			void startTwoTab();
 	});
 
 	onDestroy(() => {
@@ -115,7 +120,10 @@
 				if (inLoop && f - loopFrame >= 600) break;
 				if (f % 100 === 0) status = `Tracing… frame ${f}`;
 			}
-			status = loopFrame < 0 ? 'Battle loop never reached in 3000 frames' : `Trace done: battle loop at frame ${loopFrame}`;
+			status =
+				loopFrame < 0
+					? 'Battle loop never reached in 3000 frames'
+					: `Trace done: battle loop at frame ${loopFrame}`;
 		} catch (e) {
 			status = `Trace stopped: ${e instanceof Error ? e.message : String(e)}`;
 		} finally {
@@ -174,8 +182,10 @@
 			s = readBattleSnapshot(read, solo.frame);
 			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
 			const party = `${s.partySpecies.join(',')} n${core.readBytes(candidate('gPlayerPartyCount').address, 1)[0]} cb2 ${s.callback2.toString(16)}`;
-			if (party !== solo.lastParty) solo.log.push(`f${solo.frame}: party ${(solo.lastParty = party)}`);
-			if (tryConvertToTag(s, write)) solo.log.push(`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)}`);
+			if (party !== solo.lastParty)
+				solo.log.push(`f${solo.frame}: party ${(solo.lastParty = party)}`);
+			if (tryConvertToTag(s, write))
+				solo.log.push(`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)}`);
 			const inLoop = s.callback2 === codeAnchor('BattleMainCB2');
 			// Inject on the first battle-loop frame: after the engine has built and compacted the
 			// party (and backed up slots 3-5), before it loads gBattleMons (trace: ~11 frames later).
@@ -204,16 +214,20 @@
 			armTagConversion((a, d) => core.writeBytes(a, d));
 			Object.assign(globalThis, {
 				__utSoloStep: soloStep,
-				__utSolo: () => ({ ...solo, mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16)) }),
-				__utGuestCheck: () => checkGuestFighting(readBattleSnapshot(read, solo.frame), solo.guestLead)
+				__utSolo: () => ({
+					...solo,
+					mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16))
+				}),
+				__utGuestCheck: () =>
+					checkGuestFighting(readBattleSnapshot(read, solo.frame), solo.guestLead)
 			});
 			for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
-			status = solo.loopFrame < 0 ? 'Battle loop never reached' : `Solo tag ready at frame ${solo.frame}`;
+			status =
+				solo.loopFrame < 0 ? 'Battle loop never reached' : `Solo tag ready at frame ${solo.frame}`;
 		} catch (e) {
 			status = `Solo tag stopped: ${e instanceof Error ? e.message : String(e)}`;
 		}
 	}
-
 
 	// ---- Two windows: one co-op battle (E4-E5) ----
 	const auto = params.get('auto') === '1';
@@ -300,7 +314,12 @@
 			send({ t: 'guest-mons', mons: guestSent.map((x) => Array.from(x)) });
 			status = 'Sent my Pokémon; the host is setting up the battle…';
 		}
-		if (m.t === 'guest-mons' && session.role === 'host' && session.phase === 'preparing' && !setupStarted) {
+		if (
+			m.t === 'guest-mons' &&
+			session.role === 'host' &&
+			session.phase === 'preparing' &&
+			!setupStarted
+		) {
 			setupStarted = true;
 			try {
 				await hostSetup(m.mons.map((x) => Uint8Array.from(x)));
@@ -337,16 +356,19 @@
 		const leadSpecies = lead[0x20] | (lead[0x21] << 8);
 		let handedOver = false;
 		for (let i = 0; i < 600 && readBattleSnapshot(read, 0).battleMonSpecies[2] === 0; i++) {
-			handedOver = giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE) || handedOver;
+			handedOver =
+				giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE) || handedOver;
 			await soloStep(0);
 		}
 		const snap = readBattleSnapshot(read, 0);
-		if ((snap.battleTypeFlags & 0x400001) !== 0x400001) throw new Error('Not a tag battle: conversion failed');
+		if ((snap.battleTypeFlags & 0x400001) !== 0x400001)
+			throw new Error('Not a tag battle: conversion failed');
 		if (!handedOver && snap.controllers[2] !== codeAnchor('PlayerBufferRunCommand')) {
 			throw new Error('Bank 2 was never handed to the player controller');
 		}
 		const fighting = checkGuestFighting(snap, leadSpecies);
-		if (!fighting.pass) throw new Error(`The guest's Pokémon is not fighting: ${fighting.observed}`);
+		if (!fighting.pass)
+			throw new Error(`The guest's Pokémon is not fighting: ${fighting.observed}`);
 		giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
 		const state = await core.saveStateBytes();
 		await core.loadStateBytes(state);
@@ -387,7 +409,10 @@
 			} else waitStart = 0;
 			stats.frames = session.frame;
 			const eb = core.readBytes(candidate('gBattleExecBuffer').address, 4);
-			turn = routeKeys({ execBuffer: new DataView(eb.buffer).getUint32(0, true) }, 0, 1) === 1 ? 'guest' : 'host';
+			turn =
+				routeKeys({ execBuffer: new DataView(eb.buffer).getUint32(0, true) }, 0, 1) === 1
+					? 'guest'
+					: 'host';
 			stats.hashes = session.hashesMatched;
 			ticking = false;
 		}
@@ -428,30 +453,47 @@
 			partyCount: core.readBytes(candidate('gPlayerPartyCount').address, 1)[0],
 			guestStructsLeftInHostParty: leaked
 		});
-		status = leaked === 0 ? 'Done: host party holds no guest Pokémon' : `Done: ${leaked} guest Pokémon left in host party!`;
+		status =
+			leaked === 0
+				? 'Done: host party holds no guest Pokémon'
+				: `Done: ${leaked} guest Pokémon left in host party!`;
 	}
 
 	/** Guest: slots must match the host's, then write them back into the guest's own party. */
 	async function maybeFinishGuest() {
 		if (!session || session.phase !== 'ended' || !hostEnd || !guestStash || result) return;
 		const mine = session.endSlots.filter((m) => m.some((b) => b !== 0));
-		const same = hostEnd.frame === session.endFrame && session.endSlots.every((m, i) => hexOf(m) === hexOf(hostEnd!.slots[i]));
+		const same =
+			hostEnd.frame === session.endFrame &&
+			session.endSlots.every((m, i) => hexOf(m) === hexOf(hostEnd!.slots[i]));
 		await loadState(guestStash); // always back to the guest's own world first
 		if (!same || mine.length === 0) {
-			result = JSON.stringify({ role: 'guest', endFrame: session.endFrame, hostSlotsIdentical: same, returned: mine.length, writeBack: 'refused' });
+			result = JSON.stringify({
+				role: 'guest',
+				endFrame: session.endFrame,
+				hostSlotsIdentical: same,
+				returned: mine.length,
+				writeBack: 'refused'
+			});
 			status = !same
 				? 'Refused: the host saw different results. Restored my pre-battle state.'
 				: 'Refused: none of my Pokémon came back. Restored my pre-battle state.';
 			localStorage.setItem('ut-coop-guest-result', result);
 			return;
 		}
-		const own = Array.from({ length: 6 }, (_, i) => core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE));
+		const own = Array.from({ length: 6 }, (_, i) =>
+			core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE)
+		);
 		let wrote = 'not attempted';
 		try {
 			const merged = writeBack(own, mine);
 			merged.forEach((m, i) => core.writeBytes(guestPartyAddress + i * PARTY_MON_SIZE, m));
-			const back = Array.from({ length: 6 }, (_, i) => core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE));
-			wrote = mine.every((m) => back.some((b) => hexOf(b) === hexOf(m))) ? 'written and read back' : 'read-back mismatch';
+			const back = Array.from({ length: 6 }, (_, i) =>
+				core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE)
+			);
+			wrote = mine.every((m) => back.some((b) => hexOf(b) === hexOf(m)))
+				? 'written and read back'
+				: 'read-back mismatch';
 		} catch (e) {
 			wrote = `refused: ${e instanceof Error ? e.message : String(e)}`;
 		}
@@ -499,7 +541,9 @@
 
 	function downloadTrace() {
 		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob([JSON.stringify(trace, null, 1)], { type: 'application/json' }));
+		a.href = URL.createObjectURL(
+			new Blob([JSON.stringify(trace, null, 1)], { type: 'application/json' })
+		);
 		a.download = 'battle-trace.json';
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -516,7 +560,9 @@
 		{#if role === 'trace'}
 			<div class="row">
 				<button onclick={runTrace}>Run trace</button>
-				<button onclick={downloadTrace} disabled={trace.length === 0}>Download trace ({trace.length})</button>
+				<button onclick={downloadTrace} disabled={trace.length === 0}>
+					Download trace ({trace.length})
+				</button>
 			</div>
 		{/if}
 		{#if role === 'host' || role === 'guest'}
@@ -530,9 +576,15 @@
 				</p>
 			{/if}
 			{#if (phase === 'desynced' || phase === 'partner-lost') && !restored}
-				<div class="row"><button onclick={restorePreBattle}>Restore my pre-battle state</button></div>
+				<div class="row">
+					<button onclick={restorePreBattle}>Restore my pre-battle state</button>
+				</div>
 			{/if}
-			<p>Frames {stats.frames} · checkpoints matched {stats.hashes} · worst wait {Math.round(stats.worstWaitMs)} ms</p>
+			<p>
+				Frames {stats.frames} · checkpoints matched {stats.hashes} · worst wait {Math.round(
+					stats.worstWaitMs
+				)} ms
+			</p>
 			{#if result}<pre>{result}</pre>{/if}
 		{/if}
 		{#if role === 'solo-tag'}

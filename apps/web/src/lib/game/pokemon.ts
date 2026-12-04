@@ -22,14 +22,35 @@ const MAX_SPECIES = 0x7ff;
 
 /** Gen 3 substruct orders (G=Growth A=Attacks E=EVs M=Misc), indexed by personality % 24. */
 const ORDERS = [
-	'GAEM', 'GAME', 'GEAM', 'GEMA', 'GMAE', 'GMEA',
-	'AGEM', 'AGME', 'AEGM', 'AEMG', 'AMGE', 'AMEG',
-	'EGAM', 'EGMA', 'EAGM', 'EAMG', 'EMGA', 'EMAG',
-	'MGAE', 'MGEA', 'MAGE', 'MAEG', 'MEGA', 'MEAG'
+	'GAEM',
+	'GAME',
+	'GEAM',
+	'GEMA',
+	'GMAE',
+	'GMEA',
+	'AGEM',
+	'AGME',
+	'AEGM',
+	'AEMG',
+	'AMGE',
+	'AMEG',
+	'EGAM',
+	'EGMA',
+	'EAGM',
+	'EAMG',
+	'EMGA',
+	'EMAG',
+	'MGAE',
+	'MGEA',
+	'MAGE',
+	'MAEG',
+	'MEGA',
+	'MEAG'
 ] as const;
 
 export function decodePartyMon(bytes: Uint8Array): PartyMon | null {
-	if (bytes.length !== PARTY_MON_SIZE) throw new RangeError(`A party slot is 100 bytes, got ${bytes.length}`);
+	if (bytes.length !== PARTY_MON_SIZE)
+		throw new RangeError(`A party slot is 100 bytes, got ${bytes.length}`);
 	const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const personality = v.getUint32(0, true);
 	const otId = v.getUint32(4, true);
@@ -54,7 +75,8 @@ const validSpecies = (s: number) => s >= 1 && s <= MAX_SPECIES;
 function decryptedSpecies(v: DataView, personality: number, otId: number): number | null {
 	const key = (personality ^ otId) >>> 0;
 	const data = new DataView(new ArrayBuffer(48));
-	for (let i = 0; i < 48; i += 4) data.setUint32(i, (v.getUint32(0x20 + i, true) ^ key) >>> 0, true);
+	for (let i = 0; i < 48; i += 4)
+		data.setUint32(i, (v.getUint32(0x20 + i, true) ^ key) >>> 0, true);
 	let sum = 0;
 	for (let i = 0; i < 48; i += 2) sum = (sum + data.getUint16(i, true)) & 0xffff;
 	if (sum !== v.getUint16(0x1c, true)) return null;

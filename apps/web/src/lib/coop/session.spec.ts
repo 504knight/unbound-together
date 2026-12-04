@@ -6,7 +6,11 @@ import { CoopSession, HASH_EVERY, PARTNER_TIMEOUT_MS, START_TIMEOUT_MS } from '.
 
 const ROM = 'b4776b82a4c7915d0fadeaa27e013523f99dfd94';
 
-function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity, onStep?: (session: CoopSession) => void) {
+function setup(
+	role: 'host' | 'guest' = 'host',
+	outcomeAfter = Infinity,
+	onStep?: (session: CoopSession) => void
+) {
 	const sent: CoopMessage[] = [];
 	const keys: number[] = [];
 	let steps = 0;
@@ -44,7 +48,11 @@ function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity, onStep?
 }
 
 function ready(s: ReturnType<typeof setup>) {
-	s.session.receive({ t: 'hello', role: s.session.role === 'host' ? 'guest' : 'host', romSha1: ROM });
+	s.session.receive({
+		t: 'hello',
+		role: s.session.role === 'host' ? 'guest' : 'host',
+		romSha1: ROM
+	});
 	s.session.begin();
 }
 
@@ -69,13 +77,16 @@ describe('CoopSession', () => {
 		await s.session.tick(0x1);
 		expect(s.steps()).toBe(INPUT_DELAY + 1);
 		expect(s.keys.at(-1)).toBe(0x1);
-		expect(s.sent.filter((m) => m.t === 'input').map((m) => (m as { frame: number }).frame)).toEqual([4, 5, 6, 7, 8]);
+		expect(
+			s.sent.filter((m) => m.t === 'input').map((m) => (m as { frame: number }).frame)
+		).toEqual([4, 5, 6, 7, 8]);
 	});
 
 	it('stops both sides on a checkpoint hash mismatch', async () => {
 		const s = setup();
 		ready(s);
-		for (let f = INPUT_DELAY; f <= HASH_EVERY + INPUT_DELAY; f++) s.session.receive({ t: 'input', frame: f, mask: 0 });
+		for (let f = INPUT_DELAY; f <= HASH_EVERY + INPUT_DELAY; f++)
+			s.session.receive({ t: 'input', frame: f, mask: 0 });
 		s.session.receive({ t: 'hash', frame: HASH_EVERY, sha1: 'f'.repeat(40) });
 		for (let i = 0; i < HASH_EVERY + 5; i++) await s.session.tick(0);
 		expect(s.session.phase).toBe('desynced');
@@ -120,7 +131,8 @@ describe('CoopSession', () => {
 	it('counts checkpoints where both hashes agree', async () => {
 		const a = setup('host');
 		ready(a);
-		for (let f = INPUT_DELAY; f <= HASH_EVERY + INPUT_DELAY; f++) a.session.receive({ t: 'input', frame: f, mask: 0 });
+		for (let f = INPUT_DELAY; f <= HASH_EVERY + INPUT_DELAY; f++)
+			a.session.receive({ t: 'input', frame: f, mask: 0 });
 		for (let i = 0; i < HASH_EVERY; i++) await a.session.tick(0);
 		const local = a.sent.find((m) => m.t === 'hash') as { sha1: string };
 		a.session.receive({ t: 'hash', frame: HASH_EVERY, sha1: local.sha1 });

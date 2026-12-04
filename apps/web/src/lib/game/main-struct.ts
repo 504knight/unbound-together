@@ -9,7 +9,8 @@ export interface MainState {
 }
 
 export function decodeMain(bytes: Uint8Array): MainState {
-	if (bytes.length < 0x2a) throw new RangeError(`gMain read must cover 0x2A bytes, got 0x${bytes.length.toString(16)}`);
+	if (bytes.length < 0x2a)
+		throw new RangeError(`gMain read must cover 0x2A bytes, got 0x${bytes.length.toString(16)}`);
 	const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	return {
 		callback1: v.getUint32(0x00, true),

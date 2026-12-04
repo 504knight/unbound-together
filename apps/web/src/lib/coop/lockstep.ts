@@ -28,7 +28,8 @@ export class Lockstep {
 
 	/** Ignores an identical duplicate; throws on a conflicting one or on a frame already run. */
 	addRemote(frame: number, mask: number): void {
-		if (frame < this.#current) throw new Error(`Remote input for past frame ${frame} (now ${this.#current})`);
+		if (frame < this.#current)
+			throw new Error(`Remote input for past frame ${frame} (now ${this.#current})`);
 		const known = this.#remote.get(frame);
 		if (known === undefined) this.#remote.set(frame, mask);
 		else if (known !== mask) throw new Error(`Remote input conflict at frame ${frame}`);
@@ -43,7 +44,8 @@ export class Lockstep {
 	}
 
 	advance(): void {
-		if (!this.inputsForCurrent()) throw new Error(`Cannot advance: input missing for frame ${this.#current}`);
+		if (!this.inputsForCurrent())
+			throw new Error(`Cannot advance: input missing for frame ${this.#current}`);
 		this.#local.delete(this.#current);
 		this.#remote.delete(this.#current);
 		this.#current++;

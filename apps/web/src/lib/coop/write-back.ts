@@ -8,7 +8,10 @@ const key = (m: Uint8Array) => {
 	return `${v.getUint32(0, true)}:${v.getUint32(4, true)}`;
 };
 
-export function writeBack(party: readonly Uint8Array[], updated: readonly Uint8Array[]): Uint8Array[] {
+export function writeBack(
+	party: readonly Uint8Array[],
+	updated: readonly Uint8Array[]
+): Uint8Array[] {
 	const slots = new Map<string, number[]>();
 	party.forEach((m, i) => {
 		if (m.every((b) => b === 0)) return; // empty slot
@@ -18,8 +21,12 @@ export function writeBack(party: readonly Uint8Array[], updated: readonly Uint8A
 	for (const u of updated) {
 		const k = key(u);
 		const matches = slots.get(k) ?? [];
-		if (matches.length === 0) throw new Error(`Post-battle Pokémon ${k} has no matching party slot`);
-		if (matches.length > 1) throw new Error(`Party is ambiguous: slots ${matches.join(', ')} share personality and OT ID ${k}`);
+		if (matches.length === 0)
+			throw new Error(`Post-battle Pokémon ${k} has no matching party slot`);
+		if (matches.length > 1)
+			throw new Error(
+				`Party is ambiguous: slots ${matches.join(', ')} share personality and OT ID ${k}`
+			);
 		out[matches[0]] = u.slice();
 	}
 	return out;

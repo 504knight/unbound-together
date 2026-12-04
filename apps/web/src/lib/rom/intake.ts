@@ -10,8 +10,7 @@ export interface RomProfile {
 }
 
 export type IntakeResult =
-	| { ok: true; rom: Uint8Array; profileId: string }
-	| { ok: false; error: string };
+	{ ok: true; rom: Uint8Array; profileId: string } | { ok: false; error: string };
 
 export async function sha1Hex(data: Uint8Array): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-1', data as Uint8Array<ArrayBuffer>);

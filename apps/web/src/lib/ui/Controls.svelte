@@ -21,7 +21,9 @@
 		if (e.type === 'pointermove' && e.buttons === 0 && e.pointerType === 'mouse') return;
 		const el = e.currentTarget as HTMLElement;
 		const r = el.getBoundingClientRect();
-		setDpad(dpadDirections(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width));
+		setDpad(
+			dpadDirections(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width)
+		);
 	}
 
 	function dpadDown(e: PointerEvent) {

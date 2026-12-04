@@ -12,7 +12,8 @@ import type { CoopMessage } from './messages';
 import { routeKeys } from './routing';
 import { readSlots } from './tag-battle';
 
-export type SessionPhase = 'waiting' | 'preparing' | 'battling' | 'ended' | 'desynced' | 'partner-lost';
+export type SessionPhase =
+	'waiting' | 'preparing' | 'battling' | 'ended' | 'desynced' | 'partner-lost';
 export type Role = 'host' | 'guest';
 
 export const HASH_EVERY = 60;
@@ -117,7 +118,8 @@ export class CoopSession {
 			}
 			return;
 		}
-		const [host, guest] = this.role === 'host' ? [inputs.local, inputs.remote] : [inputs.remote, inputs.local];
+		const [host, guest] =
+			this.role === 'host' ? [inputs.local, inputs.remote] : [inputs.remote, inputs.local];
 		const { emu } = this.deps;
 		emu.setKeys(routeKeys(this.#routeState(), host, guest));
 		await emu.stepFrames(1);
@@ -129,7 +131,10 @@ export class CoopSession {
 		const read = (a: number, n: number) => emu.readBytes(a, n);
 		const ended = read(candidate('gBattleOutcome').address, 1)[0] !== 0;
 		if (!ended && this.#remoteEnd !== undefined && now >= this.#remoteEnd) {
-			this.#stop('desynced', `Partner's battle ended at frame ${this.#remoteEnd}; this side's did not`);
+			this.#stop(
+				'desynced',
+				`Partner's battle ended at frame ${this.#remoteEnd}; this side's did not`
+			);
 			return;
 		}
 		if (!ended && now % HASH_EVERY !== 0) return;
@@ -144,7 +149,8 @@ export class CoopSession {
 			this.endSlots = slots;
 			this.phase = 'ended';
 			emu.setKeys(0);
-			if (this.role === 'host') this.deps.send({ t: 'end', frame: now, slots: slots.map((m) => Array.from(m)) });
+			if (this.role === 'host')
+				this.deps.send({ t: 'end', frame: now, slots: slots.map((m) => Array.from(m)) });
 		}
 		this.#compare(now);
 	}
