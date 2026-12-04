@@ -15,7 +15,8 @@ import {
 function bus() {
 	const mem = new Map<number, number>();
 	const writes: { address: number; bytes: number[] }[] = [];
-	const read: Read = (address, length) => Uint8Array.from({ length }, (_, i) => mem.get(address + i) ?? 0);
+	const read: Read = (address, length) =>
+		Uint8Array.from({ length }, (_, i) => mem.get(address + i) ?? 0);
 	const write: Write = (address, data) => {
 		writes.push({ address, bytes: Array.from(data) });
 		data.forEach((b, i) => mem.set(address + i, b));
@@ -23,7 +24,10 @@ function bus() {
 	return { read, write, writes };
 }
 
-const snap = (over: Partial<BattleSnapshot>): BattleSnapshot => ({ ...readBattleSnapshot(bus().read, 0), ...over });
+const snap = (over: Partial<BattleSnapshot>): BattleSnapshot => ({
+	...readBattleSnapshot(bus().read, 0),
+	...over
+});
 const le32 = (n: number) => Array.from(new Uint8Array(new Uint32Array([n]).buffer));
 const mon = (fill: number) => new Uint8Array(100).fill(fill);
 const BATTLE_LOOP = 0x08011101;
@@ -40,13 +44,17 @@ describe('armTagConversion', () => {
 describe('tryConvertToTag', () => {
 	it('adds DOUBLE | INGAME_PARTNER once the game sets up a trainer battle', () => {
 		const b = bus();
-		expect(tryConvertToTag(snap({ battleTypeFlags: 0x8, callback2: 0x08000001 }), b.write)).toBe(true);
+		expect(tryConvertToTag(snap({ battleTypeFlags: 0x8, callback2: 0x08000001 }), b.write)).toBe(
+			true
+		);
 		expect(b.writes).toEqual([{ address: 0x2022b4c, bytes: le32(0x400009) }]);
 	});
 
 	it('does nothing in the battle loop, without the trainer bit, or when already converted', () => {
 		const b = bus();
-		expect(tryConvertToTag(snap({ battleTypeFlags: 0x8, callback2: BATTLE_LOOP }), b.write)).toBe(false);
+		expect(tryConvertToTag(snap({ battleTypeFlags: 0x8, callback2: BATTLE_LOOP }), b.write)).toBe(
+			false
+		);
 		expect(tryConvertToTag(snap({ battleTypeFlags: 0 }), b.write)).toBe(false);
 		expect(tryConvertToTag(snap({ battleTypeFlags: 0x400009 }), b.write)).toBe(false);
 		expect(b.writes).toEqual([]);
@@ -75,14 +83,20 @@ describe('giveBank2ToHuman', () => {
 	const IDLE = 0x08123457;
 	it('hands bank 2 to the player controller when it is idle in the partner controller', () => {
 		const b = bus();
-		expect(giveBank2ToHuman(snap({ controllers: [1, 2, IDLE, 3], execBuffer: 0 }), b.write, IDLE)).toBe(true);
+		expect(
+			giveBank2ToHuman(snap({ controllers: [1, 2, IDLE, 3], execBuffer: 0 }), b.write, IDLE)
+		).toBe(true);
 		expect(b.writes).toEqual([{ address: 0x3004fe8, bytes: le32(0x0802e3b5) }]);
 	});
 
 	it('waits while bank 2 is busy or not in the partner controller', () => {
 		const b = bus();
-		expect(giveBank2ToHuman(snap({ controllers: [1, 2, IDLE, 3], execBuffer: 0x4 }), b.write, IDLE)).toBe(false);
-		expect(giveBank2ToHuman(snap({ controllers: [1, 2, 0x0802e3b5, 3] }), b.write, IDLE)).toBe(false);
+		expect(
+			giveBank2ToHuman(snap({ controllers: [1, 2, IDLE, 3], execBuffer: 0x4 }), b.write, IDLE)
+		).toBe(false);
+		expect(giveBank2ToHuman(snap({ controllers: [1, 2, 0x0802e3b5, 3] }), b.write, IDLE)).toBe(
+			false
+		);
 		expect(b.writes).toEqual([]);
 	});
 });

@@ -46,7 +46,7 @@ describe('prepareRom', () => {
 	it('asks for the patch when only the base ROM is supplied', async () => {
 		const profile = await profileFor(bytes(1, 2, 3), bytes(1, 2, 4));
 		const result = await prepareRom(profile, bytes(1, 2, 3));
-		expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/patch/i) });
+		expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/patch/i) as string });
 	});
 
 	it('refuses an unknown ROM and shows the start of its SHA-1', async () => {
@@ -54,12 +54,15 @@ describe('prepareRom', () => {
 		const unknown = bytes(7, 7, 7);
 		const prefix = (await sha1Hex(unknown)).slice(0, 8);
 		const result = await prepareRom(profile, unknown);
-		expect(result).toMatchObject({ ok: false, error: expect.stringContaining(prefix) });
+		expect(result).toMatchObject({ ok: false, error: expect.stringContaining(prefix) as string });
 	});
 
 	it('refuses a patch that produces a different version', async () => {
 		const profile = await profileFor(bytes(1, 2, 3), bytes(9, 9, 9));
 		const result = await prepareRom(profile, bytes(1, 2, 3), tinyPatch());
-		expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Test Game 1\.0/) });
+		expect(result).toMatchObject({
+			ok: false,
+			error: expect.stringMatching(/Test Game 1\.0/) as string
+		});
 	});
 });

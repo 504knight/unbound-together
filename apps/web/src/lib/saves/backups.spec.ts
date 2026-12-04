@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { backupsToPrune, type BackupMeta } from './backups';
 
-const b = (id: string, createdAt: number): BackupMeta => ({ id, createdAt, reason: 'auto', sha1: id });
+const b = (id: string, createdAt: number): BackupMeta => ({
+	id,
+	createdAt,
+	reason: 'auto',
+	sha1: id
+});
 
 describe('backupsToPrune', () => {
 	it('keeps everything while under the limit', () => {

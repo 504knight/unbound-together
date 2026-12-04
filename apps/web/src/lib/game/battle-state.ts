@@ -20,9 +20,12 @@ export interface BattleSnapshot {
 	outcome: number;
 }
 
-const u32 = (b: Uint8Array, at = 0) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(at, true);
-const u16 = (b: Uint8Array, at = 0) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(at, true);
-const byte = (read: Read, name: Parameters<typeof candidate>[0]) => read(candidate(name).address, 1)[0];
+const u32 = (b: Uint8Array, at = 0) =>
+	new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(at, true);
+const u16 = (b: Uint8Array, at = 0) =>
+	new DataView(b.buffer, b.byteOffset, b.byteLength).getUint16(at, true);
+const byte = (read: Read, name: Parameters<typeof candidate>[0]) =>
+	read(candidate(name).address, 1)[0];
 
 export function readBattleSnapshot(read: Read, frame: number): BattleSnapshot {
 	const ctrl = read(candidate('gBattlerControllerFuncs').address, 16);
@@ -36,8 +39,10 @@ export function readBattleSnapshot(read: Read, frame: number): BattleSnapshot {
 		activeBattler: byte(read, 'gActiveBattler'),
 		execBuffer: u32(read(candidate('gBattleExecBuffer').address, 4)),
 		controllers: [u32(ctrl, 0), u32(ctrl, 4), u32(ctrl, 8), u32(ctrl, 12)],
-		partySpecies: Array.from({ length: 6 }, (_, i) =>
-			decodePartyMon(party.subarray(i * PARTY_MON_SIZE, (i + 1) * PARTY_MON_SIZE))?.species ?? 0
+		partySpecies: Array.from(
+			{ length: 6 },
+			(_, i) =>
+				decodePartyMon(party.subarray(i * PARTY_MON_SIZE, (i + 1) * PARTY_MON_SIZE))?.species ?? 0
 		),
 		battleMonSpecies: Array.from({ length: 4 }, (_, b) => u16(mons, b * BATTLE_MON_SIZE)),
 		outcome: byte(read, 'gBattleOutcome')

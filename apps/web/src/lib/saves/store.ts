@@ -12,7 +12,7 @@ function db(): Promise<IDBDatabase> {
 		const req = indexedDB.open(DB_NAME, 1);
 		req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'meta.id' });
 		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error);
+		req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
 	});
 	return dbPromise;
 }
@@ -23,7 +23,7 @@ function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<
 			new Promise((resolve, reject) => {
 				const req = run(d.transaction(STORE, mode).objectStore(STORE));
 				req.onsuccess = () => resolve(req.result);
-				req.onerror = () => reject(req.error);
+				req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
 			})
 	);
 }
@@ -34,12 +34,15 @@ interface Row {
 }
 
 export async function listBackups(): Promise<BackupMeta[]> {
-	const rows = await tx<Row[]>('readonly', (s) => s.getAll());
+	const rows = await tx<Row[]>('readonly', (s) => s.getAll() as IDBRequest<Row[]>);
 	return rows.map((r) => r.meta).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function readBackup(id: string): Promise<Uint8Array | null> {
-	const row = await tx<Row | undefined>('readonly', (s) => s.get(id));
+	const row = await tx<Row | undefined>(
+		'readonly',
+		(s) => s.get(id) as IDBRequest<Row | undefined>
+	);
 	return row?.bytes ?? null;
 }
 

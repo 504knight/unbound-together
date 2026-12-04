@@ -7,6 +7,9 @@
 		"build": "pnpm --filter web build",
 		"test": "pnpm --filter web test && cd apps/server && go test ./...",
 		"check": "pnpm --filter web check",
-		"lint": "pnpm --filter web lint"
+		"lint": "pnpm --filter web lint",
+		"lint:go": "cd apps/server && gofmt -l . | (! grep .) && go vet ./...",
+		"ci:generated": "scripts/ci/check-generated.sh",
+		"ci:wasm": "scripts/ci/check-wasm-build-info.sh"
 	}
 }

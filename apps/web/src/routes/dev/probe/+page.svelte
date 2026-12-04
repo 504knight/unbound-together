@@ -286,7 +286,10 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+<svelte:window
+	onkeydown={(e: KeyboardEvent) => onKey(e, true)}
+	onkeyup={(e: KeyboardEvent) => onKey(e, false)}
+/>
 
 {#if enabled}
 	<main>

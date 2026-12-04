@@ -57,7 +57,10 @@ const pikachu = { species: 25, level: 12, hp: 30, maxHp: 34 };
 
 describe('decodePartyMon', () => {
 	it('decodes the plain CFRU layout', () => {
-		expect(decodePartyMon(makePlainMon(pikachu))).toMatchObject({ layout: 'plain-cfru', ...pikachu });
+		expect(decodePartyMon(makePlainMon(pikachu))).toMatchObject({
+			layout: 'plain-cfru',
+			...pikachu
+		});
 	});
 
 	it('decodes the encrypted vanilla layout for substruct orders GAEM (0) and MEAG (23)', () => {
