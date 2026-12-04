@@ -1,0 +1,205 @@
+package gateway
+
+import (
+	"context"
+	"crypto/rand"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/proto"
+
+	pb "unbound-together/server/internal/pb/unbound/v1"
+	"unbound-together/server/internal/room"
+	"unbound-together/server/internal/session"
+)
+
+const rom = "b4776b82a4c7915d0fadeaa27e013523f99dfd94"
+
+type client struct {
+	t       *testing.T
+	ws      *websocket.Conn
+	lastSeq uint64
+}
+
+func startServer(t *testing.T) string {
+	t.Helper()
+	sessions := session.NewStore(time.Now)
+	rooms := room.New(time.Now, rand.Reader)
+	srv := httptest.NewServer(New(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, rooms, time.Now, nil))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http")
+}
+
+func dial(t *testing.T, url string) *client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	return &client{t: t, ws: ws}
+}
+
+func (c *client) send(env *pb.Envelope) {
+	c.t.Helper()
+	if env.ProtocolVersion == 0 {
+		env.ProtocolVersion = 1
+	}
+	b, _ := proto.Marshal(env)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := c.ws.Write(ctx, websocket.MessageBinary, b); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// recv returns the next envelope, or nil if none arrives within d.
+func (c *client) recv(d time.Duration) *pb.Envelope {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	_, b, err := c.ws.Read(ctx)
+	if err != nil {
+		return nil
+	}
+	env := &pb.Envelope{}
+	if err := proto.Unmarshal(b, env); err != nil {
+		c.t.Fatal(err)
+	}
+	if env.Seq > c.lastSeq {
+		c.lastSeq = env.Seq
+	}
+	return env
+}
+
+func (c *client) must(d time.Duration) *pb.Envelope {
+	c.t.Helper()
+	env := c.recv(d)
+	if env == nil {
+		c.t.Fatal("expected a message, got none")
+	}
+	return env
+}
+
+func hello(t *testing.T, url, name string) (*client, *pb.HelloAck) {
+	c := dial(t, url)
+	c.send(&pb.Envelope{Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: name, RomSha1: rom}}})
+	ack := c.must(2 * time.Second).GetHelloAck()
+	if ack == nil {
+		t.Fatal("expected HelloAck")
+	}
+	return c, ack
+}
+
+// pair returns two clients in one room.
+func pair(t *testing.T, url string) (a, b *client, aAck *pb.HelloAck, code string) {
+	a, aAck = hello(t, url, "Ash")
+	b, _ = hello(t, url, "Misty")
+	a.send(&pb.Envelope{Payload: &pb.Envelope_RoomCreate{RoomCreate: &pb.RoomCreate{}}})
+	code = a.must(2 * time.Second).GetRoomState().GetInviteCode()
+	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}})
+	if n := len(b.must(2 * time.Second).GetRoomState().GetMembers()); n != 2 {
+		t.Fatalf("B sees %d members", n)
+	}
+	if n := len(a.must(2 * time.Second).GetRoomState().GetMembers()); n != 2 {
+		t.Fatalf("A sees %d members", n)
+	}
+	return a, b, aAck, code
+}
+
+func state(x int32) *pb.Envelope {
+	return &pb.Envelope{Payload: &pb.Envelope_PlayerState{PlayerState: &pb.PlayerStateUpdate{MapGroup: 3, MapNum: 1, X: x, Y: 9}}}
+}
+
+func TestPresenceGoesToThePartnerOnly(t *testing.T) {
+	a, b, _, _ := pair(t, startServer(t))
+	a.send(state(12))
+	if got := b.must(2 * time.Second).GetPlayerState(); got.GetX() != 12 {
+		t.Fatalf("B got %v", got)
+	}
+	if env := a.recv(200 * time.Millisecond); env != nil {
+		t.Fatalf("A got its own presence back: %v", env)
+	}
+}
+
+func TestPresenceFromSomeoneInNoRoomIsNotRelayed(t *testing.T) {
+	url := startServer(t)
+	_, b, _, _ := pair(t, url)
+	loner, _ := hello(t, url, "Brock")
+	loner.send(state(5))
+	if env := b.recv(200 * time.Millisecond); env != nil {
+		t.Fatalf("B got %v from a non-member", env)
+	}
+}
+
+func TestWrongMajorVersionIsRejected(t *testing.T) {
+	c := dial(t, startServer(t))
+	c.send(&pb.Envelope{ProtocolVersion: 2, Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: "Ash", RomSha1: rom}}})
+	if code := c.must(2 * time.Second).GetError().GetCode(); code != pb.ErrorCode_ERROR_CODE_BAD_VERSION {
+		t.Fatalf("code = %v", code)
+	}
+}
+
+func TestFirstMessageMustAuthenticate(t *testing.T) {
+	c := dial(t, startServer(t))
+	c.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: "ABCDEF"}}})
+	if code := c.must(2 * time.Second).GetError().GetCode(); code != pb.ErrorCode_ERROR_CODE_UNAUTHENTICATED {
+		t.Fatalf("code = %v", code)
+	}
+}
+
+func TestPresenceFloodIsRateLimited(t *testing.T) {
+	a, b, _, _ := pair(t, startServer(t))
+	for i := 0; i < 60; i++ {
+		a.send(state(int32(i)))
+	}
+	got := 0
+	for b.recv(300*time.Millisecond) != nil {
+		got++
+	}
+	if got < 15 || got > 22 {
+		t.Fatalf("B received %d of 60 updates, want about 20", got)
+	}
+	if code := a.must(time.Second).GetError().GetCode(); code != pb.ErrorCode_ERROR_CODE_RATE_LIMITED {
+		t.Fatalf("A got %v, want RATE_LIMITED", code)
+	}
+}
+
+func TestResumeKeepsTheRoomAndReplaysMissedMessages(t *testing.T) {
+	url := startServer(t)
+	a, b, aAck, code := pair(t, url)
+	a.ws.Close(websocket.StatusNormalClosure, "phone asleep")
+	if p := b.must(2 * time.Second).GetMemberPresence(); p == nil || p.Online {
+		t.Fatalf("B should see A go offline, got %v", p)
+	}
+	// While A is away, B leaves and comes back: A misses two RoomStates.
+	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomLeave{RoomLeave: &pb.RoomLeave{}}})
+	b.must(2 * time.Second)
+	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}})
+	b.must(2 * time.Second)
+
+	a2 := dial(t, url)
+	a2.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{
+		ResumeToken: aAck.ResumeToken, LastSeq: a.lastSeq}}})
+	if a2.must(2*time.Second).GetResumeAck() == nil {
+		t.Fatal("expected ResumeAck")
+	}
+	first, second := a2.must(2*time.Second), a2.must(2*time.Second)
+	if len(first.GetRoomState().GetMembers()) != 1 || len(second.GetRoomState().GetMembers()) != 2 || second.Seq != first.Seq+1 {
+		t.Fatalf("replay = %v then %v", first, second)
+	}
+	if p := b.must(2 * time.Second).GetMemberPresence(); p == nil || !p.Online {
+		t.Fatalf("B should see A come back, got %v", p)
+	}
+	a2.send(state(7))
+	if got := b.must(2 * time.Second).GetPlayerState(); got.GetX() != 7 {
+		t.Fatalf("after resume B got %v", got)
+	}
+}

@@ -96,3 +96,14 @@ func TestSweepDropsOnlyExpiredSessions(t *testing.T) {
 		t.Fatal("session within grace was dropped")
 	}
 }
+
+func TestByID(t *testing.T) {
+	s := NewStore(time.Now)
+	sess, _, _, _ := s.Create("Ash", rom)
+	if got, ok := s.ByID(sess.ID); !ok || got != sess {
+		t.Fatal("ByID should find the session")
+	}
+	if _, ok := s.ByID("nope"); ok {
+		t.Fatal("ByID found a session that does not exist")
+	}
+}

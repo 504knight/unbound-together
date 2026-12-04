@@ -1,4 +1,4 @@
-// Command server hosts the Unbound Together web app. Phase 1: static files only.
+// Command server hosts the Unbound Together web app and its WebSocket API (/ws).
 package main
 
 import (
@@ -11,6 +11,12 @@ import (
 	"syscall"
 	"time"
 
+	"crypto/rand"
+	"strings"
+
+	"unbound-together/server/internal/gateway"
+	"unbound-together/server/internal/room"
+	"unbound-together/server/internal/session"
 	"unbound-together/server/internal/web"
 )
 
@@ -29,14 +35,32 @@ func run(log *slog.Logger) error {
 		return errors.New("WEB_DIR has no index.html (build the web app first): " + webDir)
 	}
 
+	// Sessions and rooms live in memory until Phase 3 adds Postgres.
+	gw := gateway.New(log, session.NewStore(time.Now), room.New(time.Now, rand.Reader), time.Now, splitList(os.Getenv("WS_ORIGINS")))
+	mux := http.NewServeMux()
+	mux.Handle("/ws", gw)
+	mux.Handle("/", web.NewHandler(os.DirFS(webDir)))
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           logRequests(log, web.NewHandler(os.DirFS(webDir))),
+		Handler:           logRequests(log, mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				gw.Sweep()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -85,4 +109,15 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"ms", time.Since(start).Milliseconds())
 	})
+}
+
+// splitList parses a comma-separated env value, e.g. WS_ORIGINS="192.168.1.20:8443".
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

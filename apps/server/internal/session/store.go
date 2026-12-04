@@ -155,3 +155,10 @@ func (s *Store) removeLocked(sess *Session) {
 	delete(s.byToken, sess.tokenHash)
 	delete(s.byResume, sess.resumeHash)
 }
+
+func (s *Store) ByID(id string) (*Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.byID[id]
+	return sess, ok
+}
