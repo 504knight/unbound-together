@@ -92,6 +92,8 @@ export const EVENT_OBJECT_SIZE = 0x24;
 /** sizeof(struct Sprite) (CFRU include/sprite.h). Fields used: see ADR 0003. */
 export const SPRITE_SIZE = 0x44;
 export const OBJ_VRAM = 0x06010000;
+/** Hardware OBJ palettes: the colours as shown, time-of-day tint and screen fades included. */
+export const OBJ_PALETTE_RAM = 0x05000200;
 /** OBJ palettes start 0x200 into a palette buffer (16 BG palettes come first). */
 export const OBJ_PALETTE_OFFSET = 0x200;
 
