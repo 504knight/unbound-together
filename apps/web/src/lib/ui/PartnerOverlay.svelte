@@ -1,12 +1,14 @@
 <script lang="ts">
 	/**
-	 * Draws the partner as an original marker (a filled circle and their name) over the game
-	 * screen, and publishes the local position. Purely cosmetic: it only reads memory.
+	 * Draws the partner over the game screen and publishes the local position. The partner is
+	 * their own overworld sprite, decoded from this player's ROM (ADR 0003), or an original
+	 * marker when no valid sprite is known. Purely cosmetic: it only reads memory.
 	 */
 	import { onDestroy, onMount } from 'svelte';
 	import { interpolate, partnerScreenPos, type Timed } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
 	import { samePlayerState, type PlayerState } from '#lib/game/player-state.ts';
+	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
 
 	interface Props {
 		room: RoomController;
@@ -14,8 +16,10 @@
 		readSelf: () => PlayerState | null;
 		/** True while the game shows a battle rather than the overworld. */
 		inBattle: () => boolean;
+		/** Reads this player's own ROM (bus addresses); the partner's sprite comes from here. */
+		readRom: (address: number, length: number) => Uint8Array;
 	}
-	let { room, readSelf, inBattle }: Props = $props();
+	let { room, readSelf, inBattle, readRom }: Props = $props();
 
 	const SCALE = 4;
 	const COLOR = '#5ec8e5';
@@ -25,6 +29,7 @@
 	let frame = 0;
 	let selfPrev: Timed | null = null;
 	let selfCur: Timed | null = null;
+	const spriteImage = spriteFrames((a, n) => readRom(a, n));
 
 	function draw(now: number) {
 		raf = requestAnimationFrame(draw);
@@ -55,6 +60,17 @@
 		if (inBattle()) return;
 		const cx = pos.x + 8;
 		const cy = pos.y + 8;
+		const ref = room.partnerSprite();
+		const img = ref && spriteImage(ref);
+		if (ref && img) {
+			// Bottom centre of the sprite on the bottom centre of the partner's tile, as the game
+			// places the player (32×32 at OAM (104, 56) over the feet tile at (112, 72)).
+			const top = pos.y + 16 - ref.height;
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(img, cx - ref.width / 2, top);
+			label(ctx, name, cx, top + 6);
+			return;
+		}
 		ctx.beginPath();
 		ctx.arc(cx, cy, 5, 0, Math.PI * 2);
 		ctx.fillStyle = COLOR;
@@ -62,12 +78,18 @@
 		ctx.lineWidth = 1;
 		ctx.strokeStyle = '#0b1622';
 		ctx.stroke();
+		label(ctx, name, cx, cy - 8);
+	}
+
+	function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number) {
 		ctx.font = '600 6px system-ui, sans-serif';
 		ctx.textAlign = 'center';
 		ctx.lineWidth = 2;
-		ctx.strokeText(name, cx, cy - 8);
+		ctx.lineJoin = 'round'; // miter joins spike on letters like M
+		ctx.strokeStyle = '#0b1622';
+		ctx.strokeText(text, x, y);
 		ctx.fillStyle = '#fff';
-		ctx.fillText(name, cx, cy - 8);
+		ctx.fillText(text, x, y);
 	}
 
 	onMount(() => {

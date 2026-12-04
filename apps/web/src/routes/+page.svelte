@@ -353,7 +353,12 @@
 	<div class="console" hidden={mode !== 'playing'}>
 		<div class="screen">
 			<canvas bind:this={canvas} width="240" height="160"></canvas>
-			{#if room?.code && mode === 'playing'}<PartnerOverlay {room} {readSelf} {inBattle} />{/if}
+			{#if room?.code && mode === 'playing'}<PartnerOverlay
+					{room}
+					{readSelf}
+					{inBattle}
+					readRom={(a: number, n: number) => core.readBytes(a, n)}
+				/>{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
 		</div>
 		<Controls onpress={press} onrelease={release} />
