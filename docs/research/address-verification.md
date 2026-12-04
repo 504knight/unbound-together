@@ -57,3 +57,22 @@ Replay: load `trainer-battle.state`, set the fake-epoch clock to 2026-01-01T00:0
 **Pass:** Chrome and Safari give the same hash, so the same state, inputs and clock produce the same memory across two browser engines.
 
 Found and fixed during this work: the emulator fork's `timestepSync` loop ran up to 4 frames between pause checks after idle time, so stepped runs overshot and replays diverged. Patch 0003 makes stepped mode run one frame per pause check.
+
+## Battle symbols and code anchors (Phase 2C Task 1, 2026-12-04)
+
+Same ROM and method as above. The runtime evidence comes from `trainer-battle.state`, a single trainer battle at the move menu.
+
+| Symbol / anchor | Address | Runtime evidence | Static refs | Status |
+|---|---|---|---|---|
+| `BattleMainCB2` (code) | 0x08011101 | `gMain.callback2` equals it in battle | 18 | **verified** |
+| `gBattlersCount` | 0x2023BCC | 2 in a single battle | 304 | **verified** |
+| `gBattlerPartyIndexes` | 0x2023BCE | Banks 0 and 1 map to party slot 0 (u16 per battler), consistent with `gBattleMons` | 393 | **verified** |
+| `gBattleMons` | 0x2023BE4 (stride 0x58) | Bank 0 species 496 = player slot 0 (Gible); bank 1 species 346 = enemy slot 0 (Snorunt) | 1087 | **verified** (species field) |
+| `gActiveBattler` | 0x2023BC4 | Equals `gBattlersCount` on every frame boundary (2 in singles, 4 in tag battles); `BattleMainCB2`'s controller loop leaves it there | 1199 | plausible; **not usable at frame boundaries** |
+| `gBattleExecBuffer` | 0x2023BC8 | One pending bit per battler: 0x1 while bank 0 chooses, 0x4 while bank 2 chooses, 0x7 during shared animations | 141 | **verified** (bit meaning observed across 3 battles) |
+| `gBattleMainFunc` | 0x3004F84 | 0x8014041 in battle (ROM code) | 64 | unverified (plausible) |
+| `gBattlerControllerFuncs` | 0x3004FE0 | Bank 0 = 0x802EA11 (vanilla player-controller range), bank 1 = 0x8035A99 (next to vanilla `SetControllerToOpponent` 0x8035A7D) | 272 | **verified** (array holds controller code pointers) |
+| `gLeveledUpInBattle` | 0x3004FD4 | Not checked yet | 9 | unverified |
+| `SetControllerToPlayer` (code) | 0x0802E315 | In bank 0 on the battle-setup frame | 8 | **verified** |
+| `PlayerBufferRunCommand` (code) | 0x0802E3B5 | Bank 0 idles in it; writing it to bank 2 gives the human the partner's menus | 2 | **verified** |
+| `gBattleOutcome` | 0x2023E8A | 0 during battle, 1 when the player won (3 co-op battles) | 61 | **verified** (supersedes the row above) |

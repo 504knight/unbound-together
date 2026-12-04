@@ -1,0 +1,121 @@
+# Phase 2C battle spike: evidence
+
+Plan: `docs/superpowers/plans/2026-12-04-phase-2c-battle-spike.md`. ROM SHA-1 `b4776b82a4c7915d0fadeaa27e013523f99dfd94`, mGBA WASM with patches 0001–0004, desktop Chrome, stepped mode. Frame numbers count stepped frames after loading the state.
+
+Fixtures (owner-made, not committed):
+- `host-trainer.state`: the player stands one tile above Picnicker Kelly's line of sight (Vanillite Lv8, Smoochum Lv8). Party: Gible Lv12, Snorunt. The trace walks down for 24 frames (`?walk=down`), and Kelly spots the player.
+- Synthetic guest: the valid structs of `gEnemyParty` in `trainer-battle.state`. That is one Snorunt Lv10, personality `0x000a8578`, distinct from the host's Snorunt (`0xbe225d42`).
+
+## Start-of-battle trace (Task 2, unmodified single battle)
+
+| Frame | Event |
+|---|---|
+| 181 | `gBattleTypeFlags` gets TRAINER (0x8) while still in the overworld script (`callback2` 0x80565A9) |
+| 270 | `callback2` leaves the overworld (0x800FD9D) |
+| 282 | `callback2` 0x8010509; controllers 0–3 reset to 0x802E311 |
+| 287 | IS_MASTER (0x4) added |
+| 288 | `SetControllerToPlayer` (0x802E315) in bank 0 → **anchor verified** |
+| 308 | `callback2` = `BattleMainCB2` |
+| 309 | bank 0 idles in `PlayerBufferRunCommand` (0x802E3B5) → **anchor verified** |
+| 315 | `gBattleMons` loaded |
+
+`gActiveBattler` reads 2 (= `gBattlersCount`) on **every** frame boundary. `BattleMainCB2` ends each frame by looping `gActiveBattler` over all battlers, so the value at a frame boundary says nothing about who is choosing. It is not usable for routing.
+
+## E1: tag conversion by memory write — **pass**
+
+`armTagConversion` clears stale flags. Then `tryConvertToTag` ORs `0x400001` (DOUBLE | INGAME_PARTNER) on frame 181, the first frame with TRAINER set, before the party is built.
+- In the battle loop: flags `0x40000D`, `gBattlersCount` 4, banks `[Gible 496, Vanillite 635, partner, Smoochum 238]`. Both of Kelly's Pokémon are out at once.
+- On screen: a partner trainer sprite next to the player, 4 balls on the player side and 2 on the enemy's. The partner is named "Rival B" with a red-haired back sprite: whatever `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` hold in this save. The engine built that partner's team (species 246) into slots 3–5.
+- No ROM patch, and no need to know Unbound's `FLAG_TAG_BATTLE` / `VAR_PARTNER` locations.
+
+## E2: guest injection — **pass, after one timing fix**
+
+- **First attempt, failed:** injecting every frame from conversion (frame 183) until the battle loop. On frame 285 the engine compacted the party (CFRU `ReducePartyToThree` path) and moved the guest from slot 3 into **slot 2, the host's half** (`gPlayerPartyCount` 3). Its backup of slots 3–5 also captured the guest, so after battle the guest struct stayed in host slot 3. That violates "host never keeps guest data".
+- **Fix, passes:** inject **once on the first `BattleMainCB2` frame** (319). That is after the party build, compaction and backup, and before `gBattleMons` loads (frame ~330).
+  - `checkGuestFighting`: bank 2 species 346 with the guest's personality → pass. Slot 2 stays empty.
+  - At `gBattleOutcome != 0` the guest struct is still in slot 3.
+  - On frame 4410, still in the battle loop, the engine restores the backed-up slots 3–5 (empty), and the host party leaves battle as `[Gible, Snorunt]`, count 2, slots 2–5 zero.
+  - **Extraction must happen at the outcome frame.**
+
+## E3: bank 2 to a human — **pass, with a sticky handover**
+
+- The partner controller idles at **0x89FB8ED** (Unbound's own code, not in CFRU `BPRE.ld`). A transient 0x89FB095 also appears.
+- Writing `PlayerBufferRunCommand` into `gBattlerControllerFuncs[2]` while it is idle (exec bit 2 clear) gives "What will Snorunt do?". Bank 2 runs the vanilla `HandleInputChooseAction` (0x802E439, the address CFRU's `battle_indicators.c` calls "Old HandleInputChooseAction").
+- The game **puts bank 2 back on the partner controller** after many commands (28 times in a 3-turn battle), always at idle. Re-applying the handover on every idle frame kept the AI out:
+  - The menus alternated bank 0 / bank 2 on all 3 turns (`020202`).
+  - The battle ended with `gBattleOutcome` = 1 (won). That is runtime evidence for `gBattleOutcome` 0x2023E8A.
+- Player-controller states seen in bank 0:
+  - `HandleInputChooseAction` 0x802E439
+  - 0x8032C4D (transition)
+  - `HandleInputChooseMove` 0x802EA11
+  - target choice 0x89F8DE1 (Unbound)
+  - `HandleChooseActionAfterDma3` 0x8032B95 (matches `BPRE.ld`)
+- **Routing signal:** `gBattleExecBuffer` (one pending bit per battler) is 0x1 or 0x9 while bank 0 chooses, 0x4 while bank 2 chooses, and 0x7 during shared animations. The rule: guest keys iff bit 2 is set and bit 0 is clear.
+
+## E4: two-window lockstep — **pass (3/3 battles, 0 desyncs)**
+
+Setup:
+- `/dev/coop?role=host` in the main Chrome window and `?role=guest` in a popup, linked by `BroadcastChannel`.
+- Popups, not tabs: Chrome pauses `requestAnimationFrame` in background tabs.
+- The host sets up the tag battle locally (E1–E3), saves state on the first frame bank 2 is handed over, loads it itself, and sends it.
+- Both windows set the clock after loading, then step one lockstep frame per animation frame with a 4-frame input delay. A memory hash is compared every 60 frames.
+
+| Battle | Input | Frames | Checkpoints matched | Desyncs | Speed | Worst wait for partner |
+|---|---|---|---|---|---|---|
+| 1 | scripted (A every 0.5 s; the owner picked the switch-in after Gible fainted) | 5,962 | 99 | 0 | 60 fps | 0 ms |
+| 2 | scripted, same as 1 | 4,972 | 82 | 0 | 60 fps | 0 ms |
+| 3 | owner played both windows by keyboard, including menus | 88,021 | 1,467 | 0 | 24 fps average | 0 ms (host) |
+
+- Both windows run on one machine, so "worst wait" measures pacing, not network latency. It is also a floor: a wait shorter than about one animation frame (16 ms) reads as 0.
+- Battle 3's lower average speed is **not diagnosed**: the host never waited for the guest. The likely cause is Chrome throttling a covered or unfocused window. Plan B, with two devices, will measure it properly.
+- Scripted battles from the same start state are near replays, which is itself evidence of determinism.
+
+**Lab defects found and fixed while running E4:**
+- The scripted player only pressed A, so it re-selected fainted Gible. It now idles outside the battle loop.
+- A stale popup's `bye` ended a new battle. Each window now pins its partner by id at the first hello.
+
+**Owner observations (battle 3):**
+- **The guest is idle while the host chooses.** The engine collects choices one battler at a time (bank 0, then bank 2), and the keys follow. A "Your turn / Waiting for host…" banner, from the same rule as routing, is now in the lab.
+- **Pokémon (party menu) from bank 2 opened nothing.** The synthetic guest has one Pokémon, so most likely there is nobody to switch to. **Untested** with a 2–3 Pokémon guest.
+- **Cube (bag) from bank 2 opened a bag with 4 Poké Balls: the host's.** The battle runs entirely in the host's memory; only the guest's party structs are injected.
+
+## E5: results and write-back — **pass**
+
+- **End detection.** `gBattleOutcome` became 1 (won) in all three battles: runtime evidence for 0x2023E8A. The session reads slots 3–5 on that frame, before the engine's restore wipes them.
+- **Extraction.** Host and guest extracted **byte-identical** slots 3–5 at the same end frame in all three battles.
+- **Write-back.** The guest reloads its own stashed state and merges the post-battle structs into its own party by personality + OT ID, then reads them back.
+  - Battles 2 and 3: written and read back. Battle 2 shows the guest's Snorunt at HP 31 → 28.
+  - Battle 1 was correctly **refused**. The synthetic party's leftover junk slots share personality and OT ID 0:0, and write-back refused the ambiguous party.
+  - Fix: ambiguity now only blocks a Pokémon that actually matches it (test added).
+- **Host party.** After every battle, back in the overworld: `gPlayerPartyCount` 2 and **no guest personality anywhere in slots 0–5**.
+- **EXP: guest Pokémon gain none.** Snorunt stayed at Lv10 with 1000 EXP across battles 2 and 3. 1000 is exactly the medium-fast total for level 10, which also confirms the plain-CFRU EXP offset +0x24. This matches CFRU `exp.c`, which loops over slots 0–2 only under `INGAME_PARTNER`.
+- **Partner identity.** The partner shows as "Rival B" with a red-haired back sprite: whatever `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` hold in the host's save.
+- **Not observed:** a guest level-up or move-learn prompt, which can't happen without EXP.
+
+## E6 (stretch): one-Pokémon trainers — **source evidence only**
+
+CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when the enemy has at most one usable Pokémon and the battle is not a raid or link battle ("Error prevention"). Our conversion happens before that point, so such a battle should fall back to a single battle. **Unconfirmed at runtime**: there was no `one-mon-trainer.state` fixture.
+
+## Still open
+- **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
+- **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
+- **Bag policy.** Items used by the guest come from the host's bag.
+
+## Final-review fixes (2026-12-04)
+
+- **Session.**
+  - Stops are final: a `bye` or desync delivered during a step can no longer be overwritten by `ended`.
+  - The end frame is hashed and compared.
+  - Passing the partner's reported end frame without ending is a desync.
+  - Inputs that arrive before `begin()` are kept.
+  - The partner gets 30 s before its first input, then 5 s of silence at most.
+- **Lab.**
+  - Before sending `start`, the host requires that conversion and handover happened and that `checkGuestFighting` passes on the loaded battlers.
+  - The guest writes back only if its end slots match the host's and at least one Pokémon came back. Otherwise it restores its own state.
+  - "Restore my pre-battle state" is offered after a desync or a lost partner. Verified for the host: after the guest window closed, the restore returned to the overworld with party `[a6373e7b, be225d42]` and count 2.
+  - `guest-mons` and the host setup now run once.
+- **Battle 4 after the fixes:** a scripted, unattended run. The start was taken 11 frames later, so the random rolls differed and Gible did not faint.
+  - 3,727 frames at 60 fps, with 63 matched checkpoints including the end-frame hash.
+  - Identical end slots in both windows.
+  - Write-back went through: HP 31 → 28, EXP unchanged at 1000.
+  - The host's party was clean afterwards.

@@ -47,6 +47,22 @@ Items 1–2 done. Evidence is in [`docs/research/address-verification.md`](../re
   - Set the clock after loading a state, because states restore their own clock mode.
   - The fork's `timestepSync` catch-up loop is off while stepped. Normal play keeps it.
 
+### Plan C outcome (2026-12-04): **Go**, memory writes only. Next: Plan B (rooms)
+
+Item 5 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); evidence is in [`docs/research/battle-spike.md`](../research/battle-spike.md).
+
+- **Tag battle from a normal trainer battle:** OR `DOUBLE | INGAME_PARTNER` into `gBattleTypeFlags` at trainer setup.
+- **Guest Pokémon:** inject into party slots 3–5 on the first battle-loop frame.
+- **Human control of bank 2:** a sticky swap of bank 2's controller to the player controller.
+- **Lockstep:** 3 full battles across two windows with 0 desyncs (1,648 matched checkpoints). Extraction was identical on both sides, write-back went to the guest's own party, and the host's party stayed clean.
+- **Newly verified symbols:** `gBattleOutcome`, `gBattleExecBuffer`, `gBattleMons`, `gBattlersCount`, `gBattlerPartyIndexes`, `gBattlerControllerFuncs`, `BattleMainCB2`, `SetControllerToPlayer`, `PlayerBufferRunCommand`.
+- **Carried into Phase 4:**
+  - Guest Pokémon get no EXP.
+  - "Cube" from bank 2 uses the host's bag.
+  - The partner's name and sprite come from the host's `VAR_PARTNER`.
+  - The guest waits while the host chooses: ship a turn banner now, consider parallel choosing later.
+- **Carried into Plan B:** test the lockstep over a real network. The manual battle averaged 24 fps on one machine, cause undiagnosed.
+
 ## Phase 3: Saves + shared campaign (≈2–3 weeks)
 
 Postgres schema, campaign event log, idempotent events, acks, catch-up sync, recipe engine with safe-point application, gym recipes (8 badges) derived and tested from save fixtures. Tests: duplicate events, version ordering, offline catch-up.
@@ -74,6 +90,21 @@ A native browser rewrite of Unbound was considered and rejected (recreation of a
 1. Client-side ROM-code patch (our own code, applied in-browser to the user's ROM).
 2. **Hybrid battle:** keep the emulator for overworld, saves, and story. Run co-op battles in our own browser battle screen on a battle simulator (candidate: Pokémon Showdown sim; check its license first), reading parties and trainer teams from memory and writing results back.
    Trade-offs: not Unbound's battle UI or AI, and Unbound's move/ability changes must be ported or accepted as differences.
+
+## Battle scope decisions (2026-12-04)
+
+Owner decisions:
+
+- **Co-op battles are NPC trainer battles only.** Each one is a 3+3 tag battle: each player brings 3 Pokémon and controls them.
+- **Wild encounters are always individual.**
+- **No story changes.**
+- **Rollout order:** gyms first, then Elite Four, Champion, rival and admins, then route trainers.
+- **A trainer with one team fields two Pokémon at a time** against the pair. A second opposing trainer is not added.
+
+Decided 2026-12-04:
+
+- **Trainers with only one Pokémon:** first test whether the engine allows a double battle against a single Pokémon. If it does not, these trainers stay single-player. Edit trainer data (a ROM change) only as a last resort.
+- **Story battles with an NPC ally** (for example the rival fighting beside you early on): each player plays them individually on their own save, as written. They are never co-op.
 
 ## Decisions still open ⚖
 

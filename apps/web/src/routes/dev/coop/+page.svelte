@@ -1,0 +1,581 @@
+<script lang="ts">
+	// Co-op battle lab (Phase 2C spike). Dev only: renders nothing outside `vite dev`.
+	// Roles: ?role=trace records how a trainer battle starts; ?role=solo-tag runs E1-E3 in one
+	// tab; ?role=host and ?role=guest play one co-op battle across two windows (E4-E5).
+	// Add &auto=1 to have a side press A every half second instead of the keyboard.
+	import { onDestroy, onMount } from 'svelte';
+	import { KEYBOARD } from '#lib/input/keyboard.ts';
+	import { parseMessage, type CoopMessage } from '#lib/coop/messages.ts';
+	import { CoopSession, type Role } from '#lib/coop/session.ts';
+	import { writeBack } from '#lib/coop/write-back.ts';
+	import { routeKeys } from '#lib/coop/routing.ts';
+	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { keysToMask } from '#lib/emulator/keys.ts';
+	import { diffSnapshots, readBattleSnapshot, type BattleSnapshot } from '#lib/game/battle-state.ts';
+	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
+	import {
+		armTagConversion,
+		checkGuestFighting,
+		giveBank2ToHuman,
+		injectGuestMons,
+		readSlots,
+		tryConvertToTag,
+		UNBOUND_PARTNER_IDLE
+	} from '#lib/coop/tag-battle.ts';
+
+	const ROM_NAME = 'unbound.gba';
+	const EPOCH = Date.UTC(2026, 0, 1);
+	const enabled = import.meta.env.DEV;
+	const params = enabled ? new URLSearchParams(location.search) : new URLSearchParams();
+	const role = params.get('role') ?? 'trace';
+	/** Optional direction to walk first (one tile), for trainers who spot the player. */
+	const walk = params.get('walk');
+
+	let canvas = $state<HTMLCanvasElement>();
+	const core = new MgbaCore();
+	let status = $state('Not started');
+	let trace: BattleSnapshot[] = $state([]);
+
+	onMount(async () => {
+		if (!enabled || !canvas) return;
+		await core.init(canvas);
+		Object.assign(globalThis, { __utCoopCore: () => core, __utTrace: () => trace });
+		status = `Ready (${role})`;
+		if (params.get('autostart') === '1' && (role === 'host' || role === 'guest')) void startTwoTab();
+	});
+
+	onDestroy(() => {
+		if (session?.phase === 'battling') send({ t: 'bye', reason: 'Partner closed the lab' });
+		channel?.close();
+		core.dispose();
+	});
+
+	async function fixture(name: string): Promise<Uint8Array> {
+		const res = await fetch(`/__dev/fixture/${name}`);
+		if (!res.ok) throw new Error(`Fixture not found: ${name} (put it in UT_FIXTURE_DIR)`);
+		return new Uint8Array(await res.arrayBuffer());
+	}
+
+	/** Boots the dev ROM and waits until the game thread exists, then freezes it. */
+	async function bootStepped(): Promise<void> {
+		if (!core.hasRom(ROM_NAME)) {
+			const res = await fetch('/__dev/rom');
+			if (!res.ok) throw new Error('No dev ROM: start vite with UT_ROM_PATH');
+			await core.installRom(ROM_NAME, new Uint8Array(await res.arrayBuffer()));
+		}
+		core.start(ROM_NAME);
+		for (let i = 0; i < 100; i++) {
+			try {
+				core.setStepped(true);
+				return;
+			} catch {
+				await new Promise((r) => setTimeout(r, 50));
+			}
+		}
+		throw new Error('The game thread never started');
+	}
+
+	async function loadState(state: Uint8Array): Promise<void> {
+		await core.loadStateBytes(state);
+		core.setRtcFakeEpoch(EPOCH); // a state restores its own clock mode
+	}
+
+	const read = (address: number, length: number) => core.readBytes(address, length);
+
+	/**
+	 * Trace: from host-trainer.state, press A to talk (or with ?walk=<dir> walk one tile into
+	 * the trainer's sight), keep pressing A once a second until the battle loop runs, then
+	 * record 600 more frames without input.
+	 */
+	function approachKeys(f: number): number {
+		const A = keysToMask(['A']);
+		const dir = ({ up: 'Up', down: 'Down', left: 'Left', right: 'Right' } as const)[walk ?? ''];
+		if (dir) return f <= 24 ? keysToMask([dir]) : f % 60 === 0 ? A : 0;
+		return f <= 2 || f % 60 === 0 ? A : 0;
+	}
+
+	async function runTrace() {
+		const out: BattleSnapshot[] = [];
+		try {
+			await bootStepped();
+			await loadState(await fixture('host-trainer.state'));
+			core.writeBytes(candidate('gBattleTypeFlags').address, new Uint8Array(4));
+			let prev = readBattleSnapshot(read, 0);
+			out.push(prev);
+			let loopFrame = -1;
+			for (let f = 1; f <= 3000; f++) {
+				const inLoop = loopFrame >= 0;
+				core.setKeys(inLoop ? 0 : approachKeys(f));
+				await core.stepFrames(1);
+				const s = readBattleSnapshot(read, f);
+				if (diffSnapshots(prev, s).length) out.push(s);
+				prev = s;
+				if (!inLoop && s.callback2 === codeAnchor('BattleMainCB2')) loopFrame = f;
+				if (inLoop && f - loopFrame >= 600) break;
+				if (f % 100 === 0) status = `Tracing… frame ${f}`;
+			}
+			status = loopFrame < 0 ? 'Battle loop never reached in 3000 frames' : `Trace done: battle loop at frame ${loopFrame}`;
+		} catch (e) {
+			status = `Trace stopped: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			core.setKeys(0);
+			trace = out;
+		}
+	}
+
+	/**
+	 * Synthetic guest: the enemy party captured in trainer-battle.state (distinct personality
+	 * values and species), or slots 0-2 of guest.state if the owner provides one.
+	 */
+	let guestPartyAddress = candidate('gPlayerParty').address;
+
+	async function guestMons(): Promise<Uint8Array[]> {
+		let partyAddress = candidate('gPlayerParty').address;
+		let state: Uint8Array;
+		try {
+			state = await fixture('guest.state');
+		} catch {
+			state = await fixture('trainer-battle.state');
+			partyAddress = candidate('gEnemyParty').address;
+		}
+		await loadState(state);
+		guestPartyAddress = partyAddress;
+		const mons: Uint8Array[] = [];
+		for (let i = 0; i < 3; i++) {
+			const m = core.readBytes(partyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE);
+			if (decodePartyMon(m)) mons.push(m);
+		}
+		return mons;
+	}
+
+	/**
+	 * Solo tag experiment (E1-E3): the host tab converts the battle, injects the guest's
+	 * Pokémon and (with ?handover=<partner idle pointer>) gives bank 2 to the player
+	 * controller. After setup, __utSoloStep(mask, frames) drives it from devtools.
+	 */
+	const solo = {
+		mons: [] as Uint8Array[],
+		guestLead: 0,
+		frame: 0,
+		loopFrame: -1,
+		handedOver: false,
+		lastParty: '',
+		log: [] as string[]
+	};
+	const handover = params.get('handover');
+
+	async function soloStep(mask: number, frames = 1): Promise<BattleSnapshot> {
+		let s = readBattleSnapshot(read, solo.frame);
+		for (let i = 0; i < frames; i++) {
+			core.setKeys(mask);
+			await core.stepFrames(1);
+			solo.frame++;
+			s = readBattleSnapshot(read, solo.frame);
+			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
+			const party = `${s.partySpecies.join(',')} n${core.readBytes(candidate('gPlayerPartyCount').address, 1)[0]} cb2 ${s.callback2.toString(16)}`;
+			if (party !== solo.lastParty) solo.log.push(`f${solo.frame}: party ${(solo.lastParty = party)}`);
+			if (tryConvertToTag(s, write)) solo.log.push(`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)}`);
+			const inLoop = s.callback2 === codeAnchor('BattleMainCB2');
+			// Inject on the first battle-loop frame: after the engine has built and compacted the
+			// party (and backed up slots 3-5), before it loads gBattleMons (trace: ~11 frames later).
+			if (inLoop && solo.loopFrame < 0) {
+				solo.loopFrame = solo.frame;
+				solo.log.push(`f${solo.frame}: battle loop; party ${s.partySpecies.join(',')}`);
+				if ((s.battleTypeFlags & 0x400001) === 0x400001) injectGuestMons(write, solo.mons);
+			}
+			if (inLoop && handover && giveBank2ToHuman(s, write, Number(handover))) {
+				solo.handedOver = true;
+				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
+			}
+			s = readBattleSnapshot(read, solo.frame);
+		}
+		core.setKeys(0);
+		return s;
+	}
+
+	async function runSoloTag() {
+		try {
+			await bootStepped();
+			solo.mons = await guestMons();
+			const lead = solo.mons[0];
+			solo.guestLead = lead[0x20] | (lead[0x21] << 8);
+			await loadState(await fixture('host-trainer.state'));
+			armTagConversion((a, d) => core.writeBytes(a, d));
+			Object.assign(globalThis, {
+				__utSoloStep: soloStep,
+				__utSolo: () => ({ ...solo, mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16)) }),
+				__utGuestCheck: () => checkGuestFighting(readBattleSnapshot(read, solo.frame), solo.guestLead)
+			});
+			for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
+			status = solo.loopFrame < 0 ? 'Battle loop never reached' : `Solo tag ready at frame ${solo.frame}`;
+		} catch (e) {
+			status = `Solo tag stopped: ${e instanceof Error ? e.message : String(e)}`;
+		}
+	}
+
+
+	// ---- Two windows: one co-op battle (E4-E5) ----
+	const auto = params.get('auto') === '1';
+	let channel: BroadcastChannel | undefined;
+	let session: CoopSession | undefined = $state();
+	let held = 0;
+	let helloAnswered = false;
+	let hostEnd: { frame: number; slots: Uint8Array[] } | undefined;
+	/** Each side's own pre-battle state: what a stopped or refused battle restores. */
+	let guestStash: Uint8Array | undefined;
+	let hostPreBattle: Uint8Array | undefined;
+	let monsSent = false;
+	let setupStarted = false;
+	let guestSent: Uint8Array[] = [];
+	const stats = $state({ frames: 0, worstWaitMs: 0, startedAt: 0, endedAt: 0, hashes: 0 });
+	let result = $state('');
+	/** Whose keys drive the game right now (same rule as the session's key routing). */
+	let turn = $state<Role>('host');
+	/** Mirror of session.phase: Svelte does not track fields of class instances. */
+	let phase = $state('');
+
+	// Every window has an id; each side locks onto the first partner that says hello and
+	// ignores other windows (a stale page's 'bye' must not end a new battle).
+	const myId = crypto.randomUUID();
+	let partnerId: string | undefined;
+
+	function send(m: CoopMessage) {
+		channel?.postMessage({ from: myId, m });
+	}
+
+	async function romSha1(): Promise<string> {
+		const res = await fetch('/__dev/rom');
+		const digest = await crypto.subtle.digest('SHA-1', await res.arrayBuffer());
+		return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+	}
+
+	async function startTwoTab() {
+		const me = role as Role;
+		try {
+			await bootStepped();
+			const sha = await romSha1();
+			if (me === 'guest') {
+				guestSent = await guestMons();
+				guestStash = await core.saveStateBytes();
+			}
+			session = new CoopSession(me, {
+				emu: core,
+				send,
+				now: () => performance.now(),
+				romSha1: sha,
+				afterFrame: () => giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE)
+			});
+			channel = new BroadcastChannel('ut-coop-lab');
+			channel.onmessage = (e) => {
+				const from = (e.data as { from?: unknown })?.from;
+				const m = parseMessage((e.data as { m?: unknown })?.m);
+				if (!m || typeof from !== 'string') return;
+				if (!partnerId && m.t === 'hello' && m.role !== me) partnerId = from;
+				if (from === partnerId) void onMessage(m, sha);
+			};
+			addEventListener('pagehide', () => {
+				if (session?.phase === 'battling') send({ t: 'bye', reason: 'Partner window closed' });
+			});
+			send({ t: 'hello', role: me, romSha1: sha });
+			status = 'Waiting for the partner window…';
+			requestAnimationFrame(loop);
+		} catch (e) {
+			status = `Stopped: ${e instanceof Error ? e.message : String(e)}`;
+		}
+	}
+
+	const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
+
+	async function onMessage(m: CoopMessage, sha: string) {
+		if (!session) return;
+		if (m.t === 'hello' && !helloAnswered && m.role !== session.role) {
+			helloAnswered = true;
+			send({ t: 'hello', role: session.role, romSha1: sha });
+		}
+		session.receive(m);
+		if (session.error) status = session.error;
+		if (m.t === 'hello' && session.role === 'guest' && session.phase === 'preparing' && !monsSent) {
+			monsSent = true;
+			send({ t: 'guest-mons', mons: guestSent.map((x) => Array.from(x)) });
+			status = 'Sent my Pokémon; the host is setting up the battle…';
+		}
+		if (m.t === 'guest-mons' && session.role === 'host' && session.phase === 'preparing' && !setupStarted) {
+			setupStarted = true;
+			try {
+				await hostSetup(m.mons.map((x) => Uint8Array.from(x)));
+			} catch (e) {
+				const reason = `Host setup failed: ${e instanceof Error ? e.message : String(e)}`;
+				status = reason;
+				send({ t: 'bye', reason });
+			}
+		}
+		if (m.t === 'start' && session.role === 'guest' && session.phase === 'preparing') {
+			await core.loadStateBytes(Uint8Array.from(m.state));
+			core.setRtcFakeEpoch(m.epochMs);
+			solo.guestLead = m.guestSlot3Species;
+			beginBattle();
+		}
+		if (m.t === 'end' && session.role === 'guest') {
+			hostEnd = { frame: m.frame, slots: m.slots.map((x) => Uint8Array.from(x)) };
+			await maybeFinishGuest();
+		}
+	}
+
+	/** Host: walk into the trainer, convert, inject, hand over bank 2, then share the start. */
+	async function hostSetup(mons: Uint8Array[]) {
+		status = 'Setting up the tag battle…';
+		solo.mons = mons;
+		await loadState(await fixture('host-trainer.state'));
+		hostPreBattle = await core.saveStateBytes();
+		armTagConversion(write);
+		for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
+		if (solo.loopFrame < 0) throw new Error('Battle loop never reached');
+		// Run until the battlers are loaded, keeping bank 2 handed over, and prove the guest's
+		// lead is the one fighting before sharing the start state.
+		const lead = mons[0];
+		const leadSpecies = lead[0x20] | (lead[0x21] << 8);
+		let handedOver = false;
+		for (let i = 0; i < 600 && readBattleSnapshot(read, 0).battleMonSpecies[2] === 0; i++) {
+			handedOver = giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE) || handedOver;
+			await soloStep(0);
+		}
+		const snap = readBattleSnapshot(read, 0);
+		if ((snap.battleTypeFlags & 0x400001) !== 0x400001) throw new Error('Not a tag battle: conversion failed');
+		if (!handedOver && snap.controllers[2] !== codeAnchor('PlayerBufferRunCommand')) {
+			throw new Error('Bank 2 was never handed to the player controller');
+		}
+		const fighting = checkGuestFighting(snap, leadSpecies);
+		if (!fighting.pass) throw new Error(`The guest's Pokémon is not fighting: ${fighting.observed}`);
+		giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
+		const state = await core.saveStateBytes();
+		await core.loadStateBytes(state);
+		core.setRtcFakeEpoch(EPOCH);
+		send({ t: 'start', state: Array.from(state), epochMs: EPOCH, guestSlot3Species: leadSpecies });
+		beginBattle();
+	}
+
+	function beginBattle() {
+		session!.begin();
+		stats.startedAt = performance.now();
+		status = 'Battling (X = A, Z = B, arrows, Enter = Start)';
+	}
+
+	/**
+	 * Scripted player: A every half second in the battle loop. Outside it (the party menu
+	 * after a faint) it does nothing: a person picks the switch-in with the keyboard.
+	 */
+	function autoMask(frame: number): number {
+		const inLoop = readBattleSnapshot(read, 0).callback2 === codeAnchor('BattleMainCB2');
+		return inLoop && frame % 30 < 3 ? keysToMask(['A']) : 0;
+	}
+
+	let waitStart = 0;
+	let ticking = false;
+	async function loop() {
+		if (!session) return;
+		phase = session.phase;
+		if (session.phase === 'battling' && !ticking) {
+			ticking = true;
+			const before = session.frame;
+			const mask = (auto ? autoMask(before) : 0) | held;
+			await session.tick(mask);
+			const now = performance.now();
+			if (session.frame === before) {
+				if (!waitStart) waitStart = now;
+				stats.worstWaitMs = Math.max(stats.worstWaitMs, now - waitStart);
+			} else waitStart = 0;
+			stats.frames = session.frame;
+			const eb = core.readBytes(candidate('gBattleExecBuffer').address, 4);
+			turn = routeKeys({ execBuffer: new DataView(eb.buffer).getUint32(0, true) }, 0, 1) === 1 ? 'guest' : 'host';
+			stats.hashes = session.hashesMatched;
+			ticking = false;
+		}
+		if (session.phase === 'ended' && !stats.endedAt) {
+			stats.endedAt = performance.now();
+			status = `Battle over at frame ${session.endFrame}`;
+			if (session.role === 'guest') await maybeFinishGuest();
+			else await finishHost();
+		}
+		if (session.phase === 'desynced' || session.phase === 'partner-lost') {
+			status = `Stopped (${session.phase}): ${session.error}`;
+			phase = session.phase;
+			return;
+		}
+		requestAnimationFrame(loop);
+	}
+
+	const hexOf = (m: Uint8Array) => Array.from(m, (b) => b.toString(16).padStart(2, '0')).join('');
+	const personality = (m: Uint8Array) => new DataView(m.buffer, m.byteOffset, 4).getUint32(0, true);
+
+	/** Host: back to the overworld; the party must hold no guest Pokémon. */
+	async function finishHost() {
+		const guests = new Set(solo.mons.map(personality));
+		for (let i = 0; i < 1200; i++) {
+			core.setKeys(i % 60 < 2 ? keysToMask(['A']) : 0);
+			await core.stepFrames(1);
+			if (readBattleSnapshot(read, 0).callback2 !== codeAnchor('BattleMainCB2') && i > 200) break;
+		}
+		core.setKeys(0);
+		const party = readSlots(read, 0, 6);
+		const leaked = party.filter((m) => m.some((b) => b !== 0) && guests.has(personality(m))).length;
+		result = JSON.stringify({
+			role: 'host',
+			endFrame: session!.endFrame,
+			hashesMatched: session!.hashesMatched,
+			worstWaitMs: Math.round(stats.worstWaitMs),
+			fps: Math.round((session!.endFrame / (stats.endedAt - stats.startedAt)) * 1000),
+			partyCount: core.readBytes(candidate('gPlayerPartyCount').address, 1)[0],
+			guestStructsLeftInHostParty: leaked
+		});
+		status = leaked === 0 ? 'Done: host party holds no guest Pokémon' : `Done: ${leaked} guest Pokémon left in host party!`;
+	}
+
+	/** Guest: slots must match the host's, then write them back into the guest's own party. */
+	async function maybeFinishGuest() {
+		if (!session || session.phase !== 'ended' || !hostEnd || !guestStash || result) return;
+		const mine = session.endSlots.filter((m) => m.some((b) => b !== 0));
+		const same = hostEnd.frame === session.endFrame && session.endSlots.every((m, i) => hexOf(m) === hexOf(hostEnd!.slots[i]));
+		await loadState(guestStash); // always back to the guest's own world first
+		if (!same || mine.length === 0) {
+			result = JSON.stringify({ role: 'guest', endFrame: session.endFrame, hostSlotsIdentical: same, returned: mine.length, writeBack: 'refused' });
+			status = !same
+				? 'Refused: the host saw different results. Restored my pre-battle state.'
+				: 'Refused: none of my Pokémon came back. Restored my pre-battle state.';
+			localStorage.setItem('ut-coop-guest-result', result);
+			return;
+		}
+		const own = Array.from({ length: 6 }, (_, i) => core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE));
+		let wrote = 'not attempted';
+		try {
+			const merged = writeBack(own, mine);
+			merged.forEach((m, i) => core.writeBytes(guestPartyAddress + i * PARTY_MON_SIZE, m));
+			const back = Array.from({ length: 6 }, (_, i) => core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE));
+			wrote = mine.every((m) => back.some((b) => hexOf(b) === hexOf(m))) ? 'written and read back' : 'read-back mismatch';
+		} catch (e) {
+			wrote = `refused: ${e instanceof Error ? e.message : String(e)}`;
+		}
+		const hp = (m: Uint8Array) => m[0x56] | (m[0x57] << 8);
+		const exp = (m: Uint8Array) => new DataView(m.buffer, m.byteOffset).getUint32(0x24, true); // plain CFRU growth substruct
+		result = JSON.stringify({
+			role: 'guest',
+			endFrame: session.endFrame,
+			hostSlotsIdentical: same,
+			hashesMatched: session.hashesMatched,
+			hpBefore: guestSent.map(hp),
+			hpAfter: mine.map(hp),
+			expBefore: guestSent.map(exp),
+			expAfter: mine.map(exp),
+			levelBefore: guestSent.map((m) => m[0x54]),
+			levelAfter: mine.map((m) => m[0x54]),
+			writeBack: wrote
+		});
+		localStorage.setItem('ut-coop-guest-result', result);
+		status = same ? `Done: write-back ${wrote}` : 'Done, but the host saw different slots!';
+	}
+
+	/** After a desync or a lost partner: each side goes back to its own pre-battle state. */
+	async function restorePreBattle() {
+		const own = role === 'guest' ? guestStash : hostPreBattle;
+		if (!own) return;
+		await loadState(own);
+		status = 'Restored my pre-battle state';
+		restored = true;
+	}
+	let restored = $state(false);
+
+	function onKey(e: KeyboardEvent, down: boolean) {
+		const button = KEYBOARD[e.code];
+		if (!button || (role !== 'host' && role !== 'guest')) return;
+		e.preventDefault();
+		const bit = keysToMask([button]);
+		held = down ? held | bit : held & ~bit;
+	}
+
+	function openGuest() {
+		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}`;
+		window.open(url, 'ut-coop-guest', 'popup,width=560,height=640');
+	}
+
+	function downloadTrace() {
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([JSON.stringify(trace, null, 1)], { type: 'application/json' }));
+		a.download = 'battle-trace.json';
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+	}
+</script>
+
+<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+
+{#if enabled}
+	<main>
+		<h1>Co-op battle lab: {role}</h1>
+		<canvas bind:this={canvas} width="240" height="160"></canvas>
+		<p role="status">{status}</p>
+		{#if role === 'trace'}
+			<div class="row">
+				<button onclick={runTrace}>Run trace</button>
+				<button onclick={downloadTrace} disabled={trace.length === 0}>Download trace ({trace.length})</button>
+			</div>
+		{/if}
+		{#if role === 'host' || role === 'guest'}
+			<div class="row">
+				<button onclick={startTwoTab} disabled={!!session}>Start {role}</button>
+				{#if role === 'host'}<button onclick={openGuest}>Open guest window</button>{/if}
+			</div>
+			{#if phase === 'battling'}
+				<p class="turn" class:mine={turn === role}>
+					{turn === role ? 'Your turn' : `Waiting for ${turn}…`}
+				</p>
+			{/if}
+			{#if (phase === 'desynced' || phase === 'partner-lost') && !restored}
+				<div class="row"><button onclick={restorePreBattle}>Restore my pre-battle state</button></div>
+			{/if}
+			<p>Frames {stats.frames} · checkpoints matched {stats.hashes} · worst wait {Math.round(stats.worstWaitMs)} ms</p>
+			{#if result}<pre>{result}</pre>{/if}
+		{/if}
+		{#if role === 'solo-tag'}
+			<div class="row"><button onclick={runSoloTag}>Run solo tag</button></div>
+		{/if}
+	</main>
+{:else}
+	<p>The co-op lab is only available under <code>vite dev</code>.</p>
+{/if}
+
+<style>
+	main {
+		padding: 16px;
+		display: grid;
+		gap: 10px;
+		max-width: 60rem;
+	}
+	h1 {
+		margin: 0;
+		font-size: 1.4rem;
+	}
+	canvas {
+		width: 480px;
+		height: 320px;
+		image-rendering: pixelated;
+		background: #000;
+	}
+	.turn {
+		margin: 0;
+		padding: 6px 10px;
+		border-radius: 6px;
+		background: #3a3550;
+		font-weight: 600;
+	}
+	.turn.mine {
+		background: #2f6b3f;
+	}
+	.row {
+		display: flex;
+		gap: 8px;
+	}
+	button {
+		font: inherit;
+		padding: 6px 10px;
+	}
+</style>
