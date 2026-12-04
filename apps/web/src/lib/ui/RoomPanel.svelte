@@ -13,6 +13,14 @@
 	let name = $state(globalThis.localStorage?.getItem(NAME_KEY) ?? '');
 	let code = $state('');
 	let copied = $state(false);
+	let renaming = $state(false);
+	let draft = $state('');
+	/** The name the room knows us by, else the one saved on this device. */
+	const myName = $derived(
+		room.members.find((m) => m.userId === room.userId)?.displayName ||
+			name ||
+			(globalThis.localStorage?.getItem(NAME_KEY) ?? '')
+	);
 	$effect(() => {
 		if (!code) code = joinCode || room.lastRoomCode;
 	});
@@ -38,6 +46,18 @@
 		room.start(trimmed, romSha1);
 	}
 
+	/** A fresh Hello with the new name: same player, same room; the partner sees it at once. */
+	function rename(e: SubmitEvent) {
+		e.preventDefault();
+		const trimmed = draft.trim();
+		if (!trimmed) return;
+		renaming = false;
+		if (trimmed === myName) return;
+		name = trimmed;
+		localStorage.setItem(NAME_KEY, trimmed);
+		room.start(trimmed, romSha1);
+	}
+
 	function join(e: SubmitEvent) {
 		e.preventDefault();
 		if (code.trim()) room.join(code);
@@ -59,7 +79,35 @@
 			</label>
 			<button class="row" type="submit">Play together</button>
 		</form>
-	{:else if !room.code}
+	{:else}
+		{#if renaming}
+			<form onsubmit={rename}>
+				<label>
+					Your name
+					<!-- svelte-ignore a11y_autofocus -->
+					<input bind:value={draft} maxlength="20" autocomplete="nickname" required autofocus />
+				</label>
+				<div class="actions">
+					<button class="text" type="submit">Save</button>
+					<button class="text" type="button" onclick={() => (renaming = false)}>Cancel</button>
+				</div>
+			</form>
+		{:else}
+			<p class="you">
+				Playing as <strong>{myName}</strong>
+				<button
+					class="text"
+					onclick={() => {
+						draft = myName;
+						renaming = true;
+					}}
+				>
+					Change name
+				</button>
+			</p>
+		{/if}
+	{/if}
+	{#if connected && !room.code}
 		<p class="status">{statusText[room.conn]}</p>
 		<button class="row" onclick={() => room.create()} disabled={room.conn !== 'online'}>
 			Create room
@@ -78,7 +126,7 @@
 			</label>
 			<button class="row" type="submit" disabled={room.conn !== 'online'}>Join</button>
 		</form>
-	{:else}
+	{:else if connected}
 		<p class="status">{statusText[room.conn]}</p>
 		<p class="invite">
 			Invite code <strong class="code">{room.code}</strong>
@@ -160,6 +208,20 @@
 		margin: 0;
 		color: var(--mist);
 		font-size: 0.9rem;
+	}
+	.you {
+		margin: 0;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		color: var(--mist);
+	}
+	.you strong {
+		color: var(--moon);
+	}
+	.actions {
+		display: flex;
+		gap: 20px;
 	}
 	.invite {
 		margin: 0;
