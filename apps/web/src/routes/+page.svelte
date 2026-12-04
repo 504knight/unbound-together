@@ -360,6 +360,7 @@
 					{readSelf}
 					{inBattle}
 					readMemory={(a: number, n: number) => core.readBytes(a, n)}
+					emulatorFrame={() => core.frameCount()}
 				/>{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
 		</div>

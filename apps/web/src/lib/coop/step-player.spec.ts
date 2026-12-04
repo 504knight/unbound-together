@@ -55,7 +55,8 @@ describe('StepPlayer', () => {
 		p.push(at(11), 0); // network delay 0
 		p.push(at(12), ms(16) + 90); // the same step 90 ms later: still inside the buffer
 		const end1 = D + ms(16);
-		expect(p.at(end1 + ms(8))!.x).toBeCloseTo(11.5);
+		expect(p.at(end1 + 1)!.stepProgress).not.toBeNull();
+		expect(p.at(end1 + ms(8))!.x).toBeGreaterThan(11.4); // eased a little: the buffer ran low
 	});
 
 	it('alternates feet on back-to-back steps and starts again after standing', () => {
@@ -90,8 +91,13 @@ describe('StepPlayer', () => {
 
 		const jump = new StepPlayer();
 		jump.push(at(10), 0);
-		jump.push(at(13), 0);
-		expect(jump.at(1)).toMatchObject({ x: 13, stepProgress: null });
+		jump.push(at(15), 0);
+		expect(jump.at(1)).toMatchObject({ x: 15, stepProgress: null });
+
+		const diagonal = new StepPlayer();
+		diagonal.push(at(10), 0);
+		diagonal.push(at(11, { y: 10 }), 0);
+		expect(diagonal.at(1)).toMatchObject({ x: 11, y: 10, stepProgress: null });
 
 		const warp = new StepPlayer();
 		warp.push(at(10), 0);
@@ -113,5 +119,41 @@ describe('StepPlayer', () => {
 		p.push(at(11, { facing: 1 }), 20); // turned south after arriving
 		expect(p.at(D + ms(8))!.facing).toBe(4);
 		expect(p.at(D + ms(16))!.facing).toBe(1);
+	});
+
+	it('a burst after a finished step catches up instead of snapping', () => {
+		const p = new StepPlayer();
+		p.push(at(10), 0);
+		p.push(at(11), 0);
+		expect(p.at(D + ms(16) + 10)!.x).toBe(11); // that step is over
+		for (const x of [12, 13, 14, 15]) p.push(at(x), 2000);
+		expect(p.at(2001)).toMatchObject({ x: 11 });
+		expect(p.at(2000 + D + ms(8))!.x).toBeGreaterThan(11);
+		expect(p.at(2000 + D + 4 * ms(16))!.x).toBe(15);
+	});
+
+	it('splits a straight jump of a few tiles into steps (a fast bike between updates)', () => {
+		const p = new StepPlayer();
+		p.push(at(10), 0);
+		p.push(at(12, { stepFrames: 4 }), 0);
+		// The first tile was passed a step before the update: it plays a step earlier.
+		expect(p.at(D)!.x).toBeCloseTo(11);
+		expect(p.at(D + ms(2))!.x).toBeCloseTo(11.5);
+		expect(p.at(D + ms(4))!.x).toBe(12);
+	});
+
+	it('slows slightly instead of halting when the sender runs a little slow', () => {
+		const every = ms(16) * 1.03; // the sender's steps arrive 3% further apart than 16 frames
+		const q = new StepPlayer();
+		q.push(at(0), 0);
+		let next = 1;
+		for (let t = 0; t < 60 * every; t += 4) {
+			while (next <= 60 && next * every <= t) {
+				q.push(at(next), next * every);
+				next++;
+			}
+			const pose = q.at(t)!;
+			if (t > every + D) expect(pose.stepProgress).not.toBeNull();
+		}
 	});
 });

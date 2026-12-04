@@ -21,8 +21,10 @@
 		/** Reads this player's emulator memory (bus addresses): the camera, and the ROM the
 		 * partner's sprite comes from. */
 		readMemory: (address: number, length: number) => Uint8Array;
+		/** The emulator's frame counter: tells a new game frame from a second read of one. */
+		emulatorFrame: () => number;
 	}
-	let { room, readSelf, inBattle, readMemory }: Props = $props();
+	let { room, readSelf, inBattle, readMemory, emulatorFrame }: Props = $props();
 
 	const SCALE = 4;
 	const COLOR = '#5ec8e5';
@@ -42,15 +44,15 @@
 		ctx.clearRect(0, 0, 240, 160);
 		const self = readSelf();
 		room.publish(self, frame++);
+		// Where the camera is, mid-step included, so the partner stays on its tile while the
+		// local player walks or runs. Read every frame, partner or not, so it stays current.
+		const me = self && camera.at(rom, self, emulatorFrame());
 		const partner = room.partnerAt(now);
 		const name = room.partner?.displayName ?? '';
-		if (!self || !partner) {
+		if (!self || !me || !partner) {
 			hud = '';
 			return;
 		}
-		// Where the camera is, mid-step included, so the partner stays on its tile while the
-		// local player walks or runs. Until the camera is known on this map: the tile itself.
-		const me = camera.at(rom, self) ?? self;
 		const pos = partnerScreenPos({ ...self, ...me }, partner);
 		if (!pos) {
 			hud = `${name} is on another map`;

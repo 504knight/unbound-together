@@ -13,6 +13,13 @@ export const MAX_BEHIND_STEPS = 4;
 /** Speed-up for a step that starts this much later than the buffer asks: the partner is behind. */
 const CATCH_UP = 1.5;
 const CATCH_UP_AFTER_MS = 50;
+/**
+ * Slow-down for a back-to-back step that arrived with less than this much buffer left: a
+ * sender running slightly slow (a GBA is 59.73 Hz; phones drop frames) would otherwise
+ * drain the buffer and halt the partner for a moment.
+ */
+const EASE = 1.1;
+const LOW_BUFFER_MS = 40;
 
 export interface PartnerPose {
 	/** Fractional tiles. */
@@ -57,10 +64,22 @@ export class StepPlayer {
 		const moved = Math.abs(prev.x - state.x) + Math.abs(prev.y - state.y);
 		if (moved === 0 && prev.mapGroup === state.mapGroup && prev.mapNum === state.mapNum) return;
 		const sameMap = prev.mapGroup === state.mapGroup && prev.mapNum === state.mapNum;
+		const straight = prev.x === state.x || prev.y === state.y;
 		this.#advance(atMs);
-		if (!sameMap || moved !== 1) return this.#snap();
-		this.#waiting.push({ from: prev, to: state, arrivedMs: atMs });
-		if (this.#waiting.length + (this.#playing ? 1 : 0) > MAX_BEHIND_STEPS) this.#snap();
+		if (!sameMap || !straight || moved > MAX_BEHIND_STEPS) return this.#snap();
+		// Fast steps (a bike) can pass more than one tile between updates: one step per tile.
+		const dx = Math.sign(state.x - prev.x);
+		const dy = Math.sign(state.y - prev.y);
+		for (let i = 1; i <= moved; i++) {
+			const from =
+				i === 1 ? prev : { ...state, x: prev.x + dx * (i - 1), y: prev.y + dy * (i - 1) };
+			const to = i === moved ? state : { ...state, x: prev.x + dx * i, y: prev.y + dy * i };
+			// The sender passed the earlier tiles a step apart: date them so, or they'd look late.
+			this.#waiting.push({ from, to, arrivedMs: atMs - (moved - i) * stepMs(state) });
+		}
+		const p = this.#playing;
+		const playing = p && atMs < p.startMs + p.durMs ? 1 : 0;
+		if (this.#waiting.length + playing > MAX_BEHIND_STEPS) this.#snap();
 	}
 
 	at(nowMs: number): PartnerPose | null {
@@ -106,11 +125,17 @@ export class StepPlayer {
 			const startMs = chained ? prevEnd : next.arrivedMs + PLAYBACK_DELAY_MS;
 			if (nowMs < startMs) return;
 			this.#waiting.shift();
-			const behind = startMs - next.arrivedMs > PLAYBACK_DELAY_MS + CATCH_UP_AFTER_MS;
+			const lag = startMs - next.arrivedMs;
+			const pace =
+				lag > PLAYBACK_DELAY_MS + CATCH_UP_AFTER_MS
+					? 1 / CATCH_UP
+					: chained && lag < LOW_BUFFER_MS
+						? EASE
+						: 1;
 			this.#playing = {
 				...next,
 				startMs,
-				durMs: stepMs(next.to) / (behind ? CATCH_UP : 1),
+				durMs: stepMs(next.to) * pace,
 				parity: chained && p ? ((1 - p.parity) as 0 | 1) : 0
 			};
 		}
