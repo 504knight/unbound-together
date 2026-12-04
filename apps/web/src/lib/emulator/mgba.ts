@@ -15,6 +15,8 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	private romName: string | null = null;
 	private saveListeners = new Set<(save: Uint8Array) => void>();
 	private persistTimer: ReturnType<typeof setTimeout> | null = null;
+	private stepped = false;
+	private stepping = false;
 
 	private get mod(): Module {
 		if (!this.m) throw new Error('Emulator not initialized');
@@ -54,6 +56,10 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 
 	start(name: string): void {
 		this.romName = name;
+		// Normal play is never stepped. The game thread may not exist yet, in which case
+		// there is nothing to unfreeze; our own flag is what guards stepFrames.
+		if (this.stepped) this.mod.utSetStepped(false);
+		this.stepped = false;
 		if (!this.mod.loadGame(`${GAMES}/${name}`)) throw new Error(`Failed to load ${name}`);
 	}
 
@@ -112,24 +118,41 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		}
 	}
 
-	setStepped(_on: boolean): void {
-		throw new Error('not implemented');
+	setStepped(on: boolean): void {
+		if (!this.mod.utSetStepped(on)) throw new Error('The game is not running yet');
+		this.stepped = on;
 	}
 
-	stepFrames(_n: number): Promise<void> {
-		return Promise.reject(new Error('not implemented'));
+	/** Runs exactly `n` frames. Rejects rather than hangs if the core stops responding. */
+	async stepFrames(n: number, timeoutMs = n * 50 + 1000): Promise<void> {
+		if (!this.stepped) throw new Error('stepFrames requires stepped mode');
+		if (!Number.isInteger(n) || n < 1) throw new Error(`Invalid frame count: ${n}`);
+		if (this.stepping) throw new Error('A step is already in flight');
+		if (!this.mod.utStepFrames(n)) throw new Error('The core refused the step');
+		this.stepping = true;
+		const deadline = Date.now() + timeoutMs;
+		try {
+			while (this.mod.utIsStepping()) {
+				if (Date.now() > deadline) throw new Error(`stepFrames(${n}) timed out`);
+				await new Promise((r) => setTimeout(r, 0));
+			}
+		} finally {
+			this.stepping = false;
+		}
 	}
 
 	frameCount(): number {
-		throw new Error('not implemented');
+		return this.mod.utFrameCount();
 	}
 
-	setKeys(_mask: number): void {
-		throw new Error('not implemented');
+	setKeys(mask: number): void {
+		if (!Number.isInteger(mask) || mask < 0 || mask > 0x3ff) throw new Error(`Invalid key mask: ${mask}`);
+		this.mod.utSetKeys(mask);
 	}
 
-	setRtcFakeEpoch(_epochMs: number): void {
-		throw new Error('not implemented');
+	setRtcFakeEpoch(epochMs: number): void {
+		if (!Number.isFinite(epochMs)) throw new Error(`Invalid epoch: ${epochMs}`);
+		this.mod.utSetRtcFakeEpoch(epochMs);
 	}
 
 	saveStateBytes(): Promise<Uint8Array> {

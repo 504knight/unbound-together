@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { MgbaCore } from './mgba';
+
+/** Minimal stand-in for the stepping part of the wasm module. */
+function fakeModule(framesPerPoll = 1) {
+	let budget = 0;
+	let frames = 0;
+	let stalled = false;
+	return {
+		utSetStepped: () => true,
+		utStepFrames: (n: number) => {
+			if (budget > 0) return false;
+			budget = n;
+			return true;
+		},
+		utIsStepping: () => {
+			if (stalled) return true;
+			const run = Math.min(budget, framesPerPoll);
+			budget -= run;
+			frames += run;
+			return budget > 0;
+		},
+		utFrameCount: () => frames,
+		stall: () => {
+			stalled = true;
+		}
+	};
+}
+
+function coreWith(mod: ReturnType<typeof fakeModule>) {
+	const core = new MgbaCore();
+	(core as unknown as { m: unknown }).m = mod;
+	return core;
+}
+
+describe('MgbaCore.stepFrames', () => {
+	it('rejects when stepped mode is off', async () => {
+		await expect(coreWith(fakeModule()).stepFrames(1)).rejects.toThrow(/stepped mode/);
+	});
+
+	it('rejects a non-positive or fractional frame count', async () => {
+		const core = coreWith(fakeModule());
+		core.setStepped(true);
+		await expect(core.stepFrames(0)).rejects.toThrow(/frame count/);
+		await expect(core.stepFrames(1.5)).rejects.toThrow(/frame count/);
+	});
+
+	it('resolves after exactly n frames', async () => {
+		const mod = fakeModule(7);
+		const core = coreWith(mod);
+		core.setStepped(true);
+		await core.stepFrames(60);
+		expect(core.frameCount()).toBe(60);
+	});
+
+	it('rejects a second step while one is in flight', async () => {
+		const core = coreWith(fakeModule(1));
+		core.setStepped(true);
+		const first = core.stepFrames(30);
+		await expect(core.stepFrames(1)).rejects.toThrow(/already/);
+		await first;
+	});
+
+	it('times out instead of hanging when the core never finishes', async () => {
+		const mod = fakeModule();
+		const core = coreWith(mod);
+		core.setStepped(true);
+		mod.stall();
+		await expect(core.stepFrames(1, 20)).rejects.toThrow(/timed out/);
+	});
+});

@@ -241,6 +241,24 @@ declare namespace mGBA {
     /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
     utWriteBytes(address: number, data: Uint8Array): number;
 
+    /** Unbound Together: freeze the game between utStepFrames calls (true) or resume normal play. False if no game thread yet. */
+    utSetStepped(on: boolean): boolean;
+
+    /** Unbound Together: run exactly `frames` frames in stepped mode. False if not stepped or a step is in flight. */
+    utStepFrames(frames: number): boolean;
+
+    /** Unbound Together: true while a utStepFrames request is still running. */
+    utIsStepping(): boolean;
+
+    /** Unbound Together: frames emulated since the game started. */
+    utFrameCount(): number;
+
+    /** Unbound Together: set the exact held-key mask (bit 0 = A … bit 9 = L). */
+    utSetKeys(mask: number): void;
+
+    /** Unbound Together: run the cartridge clock from `epochMs` advancing with emulated frames. */
+    utSetRtcFakeEpoch(epochMs: number): void;
+
     // custom methods from preamble
     /**
      * Attempts to automatically load cheats for the currently loaded game.

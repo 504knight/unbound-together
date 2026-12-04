@@ -1,0 +1,127 @@
+Unbound Together patch 0002: stepped frames, exact key mask, fake-epoch RTC (+ JS/TS bindings).
+Applies on top of 0001.
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/platform/wasm/main.c b/src/platform/wasm/main.c
+index 5db1ca6..4af7584 100644
+--- a/src/platform/wasm/main.c
++++ b/src/platform/wasm/main.c
+@@ -1291,3 +1291,72 @@ EMSCRIPTEN_KEEPALIVE uint32_t utWriteBlock(uint32_t address, uint32_t length, co
+ 	mCoreThreadContinue(renderer->thread);
+ 	return length;
+ }
++
++/* ---- Unbound Together: stepped frames, exact keys, deterministic RTC (MPL-2.0) ----
++ * Stepped mode: the core thread pauses itself at the end of each frame once the
++ * frame budget is spent, so JS can advance the game exactly N frames at a time.
++ */
++static volatile bool utStepped = false;
++static volatile uint32_t utFrameBudget = 0;
++
++static void utFrameCallback(struct mCoreThread* thread) {
++	if (!utStepped) {
++		return;
++	}
++	if (utFrameBudget > 0) {
++		__atomic_sub_fetch(&utFrameBudget, 1, __ATOMIC_SEQ_CST);
++	}
++	if (__atomic_load_n(&utFrameBudget, __ATOMIC_SEQ_CST) == 0) {
++		mCoreThreadPauseFromThread(thread);
++	}
++}
++
++EMSCRIPTEN_KEEPALIVE bool utSetStepped(bool on) {
++	if (!utCoreReady()) {
++		return false;
++	}
++	mCoreThreadInterrupt(renderer->thread);
++	renderer->thread->frameCallback = on ? utFrameCallback : NULL;
++	__atomic_store_n(&utFrameBudget, 0, __ATOMIC_SEQ_CST);
++	utStepped = on;
++	mCoreThreadContinue(renderer->thread);
++	if (on) {
++		mCoreThreadPause(renderer->thread);
++	} else {
++		mCoreThreadUnpause(renderer->thread);
++	}
++	return true;
++}
++
++EMSCRIPTEN_KEEPALIVE bool utStepFrames(uint32_t frames) {
++	if (!utCoreReady() || !utStepped || frames == 0 || __atomic_load_n(&utFrameBudget, __ATOMIC_SEQ_CST) > 0) {
++		return false;
++	}
++	__atomic_store_n(&utFrameBudget, frames, __ATOMIC_SEQ_CST);
++	mCoreThreadUnpause(renderer->thread);
++	return true;
++}
++
++EMSCRIPTEN_KEEPALIVE bool utIsStepping(void) {
++	return __atomic_load_n(&utFrameBudget, __ATOMIC_SEQ_CST) > 0;
++}
++
++EMSCRIPTEN_KEEPALIVE uint32_t utFrameCount(void) {
++	if (!utCoreReady()) {
++		return 0;
++	}
++	return renderer->core->frameCounter(renderer->core);
++}
++
++EMSCRIPTEN_KEEPALIVE void utSetKeys(uint32_t mask) {
++	if (renderer && renderer->core) {
++		renderer->core->setKeys(renderer->core, mask);
++	}
++}
++
++EMSCRIPTEN_KEEPALIVE void utSetRtcFakeEpoch(double epochMs) {
++	if (renderer && renderer->core) {
++		renderer->core->rtc.override = RTC_FAKE_EPOCH;
++		renderer->core->rtc.value = (int64_t) epochMs;
++	}
++}
+diff --git a/src/platform/wasm/mgba.d.ts b/src/platform/wasm/mgba.d.ts
+index 65c311b..7bbc9d8 100644
+--- a/src/platform/wasm/mgba.d.ts
++++ b/src/platform/wasm/mgba.d.ts
+@@ -241,6 +241,24 @@ declare namespace mGBA {
+     /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
+     utWriteBytes(address: number, data: Uint8Array): number;
+ 
++    /** Unbound Together: freeze the game between utStepFrames calls (true) or resume normal play. False if no game thread yet. */
++    utSetStepped(on: boolean): boolean;
++
++    /** Unbound Together: run exactly `frames` frames in stepped mode. False if not stepped or a step is in flight. */
++    utStepFrames(frames: number): boolean;
++
++    /** Unbound Together: true while a utStepFrames request is still running. */
++    utIsStepping(): boolean;
++
++    /** Unbound Together: frames emulated since the game started. */
++    utFrameCount(): number;
++
++    /** Unbound Together: set the exact held-key mask (bit 0 = A … bit 9 = L). */
++    utSetKeys(mask: number): void;
++
++    /** Unbound Together: run the cartridge clock from `epochMs` advancing with emulated frames. */
++    utSetRtcFakeEpoch(epochMs: number): void;
++
+     // custom methods from preamble
+     /**
+      * Attempts to automatically load cheats for the currently loaded game.
+diff --git a/src/platform/wasm/pre.js b/src/platform/wasm/pre.js
+index cc5d1cc..fadc898 100644
+--- a/src/platform/wasm/pre.js
++++ b/src/platform/wasm/pre.js
+@@ -716,3 +716,11 @@ Module.utWriteBytes = (address, data) => {
+     _free(ptr);
+   }
+ };
++
++// ---- Unbound Together: stepped frames, exact keys, deterministic RTC (MPL-2.0) ----
++Module.utSetStepped = (on) => !!cwrap("utSetStepped", "number", ["number"])(on ? 1 : 0);
++Module.utStepFrames = (frames) => !!cwrap("utStepFrames", "number", ["number"])(frames >>> 0);
++Module.utIsStepping = () => !!cwrap("utIsStepping", "number", [])();
++Module.utFrameCount = () => cwrap("utFrameCount", "number", [])() >>> 0;
++Module.utSetKeys = (mask) => cwrap("utSetKeys", null, ["number"])(mask >>> 0);
++Module.utSetRtcFakeEpoch = (epochMs) => cwrap("utSetRtcFakeEpoch", null, ["number"])(epochMs);
