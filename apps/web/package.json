@@ -24,6 +24,7 @@
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/emscripten": "^1.41.6",
 		"@types/node": "^22",
 		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",

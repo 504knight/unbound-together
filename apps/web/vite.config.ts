@@ -1,18 +1,56 @@
-import { defineConfig } from 'vitest/config';
+import { readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+/**
+ * Dev-only convenience: serves the developer's own local ROM from UT_ROM_PATH at
+ * /__dev/rom so automated browser checks can boot the game without a file picker.
+ * `apply: 'serve'` keeps it out of builds; it only answers loopback requests.
+ */
+function devRom(): Plugin {
+	return {
+		name: 'ut-dev-rom',
+		apply: 'serve',
+		configureServer(server) {
+			server.middlewares.use('/__dev/rom', (req, res) => {
+				const path = process.env.UT_ROM_PATH;
+				const ip = req.socket.remoteAddress ?? '';
+				if (!path || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+					res.statusCode = 404;
+					return res.end();
+				}
+				res.setHeader('Content-Type', 'application/octet-stream');
+				res.end(readFileSync(path));
+			});
+		}
+	};
+}
+
+// mGBA WASM uses pthreads -> SharedArrayBuffer -> requires cross-origin isolation.
+// The Go server sets the same headers in production (apps/server).
+const crossOriginIsolation = {
+	'Cross-Origin-Opener-Policy': 'same-origin',
+	'Cross-Origin-Embedder-Policy': 'require-corp'
+};
+
 export default defineConfig({
 	plugins: [
+		devRom(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
+	server: { headers: crossOriginIsolation },
+	preview: { headers: crossOriginIsolation },
+	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;
+	// pre-bundling would break those relative URLs.
+	optimizeDeps: { exclude: ['@thenick775/mgba-wasm'] },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

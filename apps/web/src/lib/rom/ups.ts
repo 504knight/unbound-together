@@ -11,7 +11,7 @@ const FOOTER = 12;
  * (source, target, patch) are verified; any mismatch throws UpsError.
  * Runs entirely in memory: the ROM never leaves the device.
  */
-export function applyUps(source: Uint8Array, patch: Uint8Array): Uint8Array {
+export function applyUps(source: Uint8Array, patch: Uint8Array): Uint8Array<ArrayBuffer> {
 	if (patch.length < 4 + FOOTER || new TextDecoder().decode(patch.subarray(0, 4)) !== 'UPS1') {
 		throw new UpsError('File is not a UPS patch.');
 	}
