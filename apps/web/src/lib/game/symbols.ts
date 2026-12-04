@@ -101,6 +101,8 @@ export const EVENT_OBJECT_MOVEMENT_ACTION = 0x1c;
 export const AVATAR_TILE_TRANSITION = 0x03;
 /** gPlayerAvatar.flags bit set while running. */
 export const AVATAR_FLAG_DASH = 0x80;
+/** gPlayerAvatar.flags bit set on foot (walking or running), clear on a bike or surfing. */
+export const AVATAR_FLAG_ON_FOOT = 0x01;
 /** Game frames per tile, by movementActionId: walk 16–19, run 61–64 (ADR 0004). */
 export const STEP_FRAMES_BY_ACTION: Readonly<Record<number, number>> = {
 	16: 16,

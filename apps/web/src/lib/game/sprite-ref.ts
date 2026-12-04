@@ -46,7 +46,7 @@ const OBJ_DIMS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
 		[32, 64]
 	]
 ];
-const inRom = (a: number, len: number) => a >= ROM_START && a + len <= ROM_END;
+export const inRom = (a: number, len: number) => a >= ROM_START && a + len <= ROM_END;
 
 /** Untrusted input from the partner: a ROM frame of a GBA sprite size and 16 colours. */
 export function validSpriteRef(r: unknown): r is SpriteRef {

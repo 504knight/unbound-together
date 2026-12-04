@@ -8,6 +8,7 @@
 	import { interpolate, partnerScreenPos, type Timed } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
 	import { samePlace, type PlayerState } from '#lib/game/player-state.ts';
+	import { walkFrame } from '#lib/game/walk-cycle.ts';
 	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
 
 	interface Props {
@@ -29,7 +30,8 @@
 	let frame = 0;
 	let selfPrev: Timed | null = null;
 	let selfCur: Timed | null = null;
-	const spriteImage = spriteFrames((a, n) => readRom(a, n));
+	const rom = (a: number, n: number) => readRom(a, n);
+	const spriteImage = spriteFrames(rom);
 
 	function draw(now: number) {
 		raf = requestAnimationFrame(draw);
@@ -61,7 +63,10 @@
 		if (inBattle()) return;
 		const cx = pos.x + 8;
 		const cy = pos.y + 8;
-		const ref = room.partnerSprite();
+		const sent = room.partnerSprite();
+		// Walking and running animate here from the ROM; anything else shows the sender's frame.
+		const own = sent && walkFrame(rom, sent, partner);
+		const ref = sent && own ? { ...sent, ...own } : sent;
 		const sprite = ref && spriteImage(ref);
 		if (ref && sprite) {
 			// Bottom centre of the sprite on the bottom centre of the partner's tile, as the game
