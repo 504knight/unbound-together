@@ -91,3 +91,11 @@ Pokémon Unbound **2.1.1.1** (English), patched onto Pokémon FireRed USA 1.0.
 You must supply your own legally obtained files. This project never distributes, uploads, or stores ROMs, BIOS files, or game assets.
 
 Not affiliated with Nintendo, Game Freak, The Pokémon Company, or the authors of Pokémon Unbound.
+
+## License
+
+This repository's own code is under the [MIT License](LICENSE).
+
+That license doesn't cover two things:
+- **mGBA**, in `packages/mgba-wasm/vendor` and the build in `packages/mgba-wasm/dist`. It stays under the Mozilla Public License 2.0; the source is the submodule plus `packages/mgba-wasm/patches`.
+- **The game.** No Pokémon or Unbound game files or assets are included. Players supply their own legally obtained copies.
