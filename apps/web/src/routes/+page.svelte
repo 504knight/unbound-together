@@ -217,7 +217,8 @@
 	const reasonLabel: Record<BackupMeta['reason'], string> = {
 		auto: 'In-game save',
 		manual: 'Kept by you',
-		'before-import': 'Before replacing'
+		'before-import': 'Before replacing',
+		'before-recipe': 'Before shared progress'
 	};
 
 	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).

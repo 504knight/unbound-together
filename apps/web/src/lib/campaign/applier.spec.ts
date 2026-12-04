@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import type { Read, Write } from '../game/checks';
+import { readFlag, writeFlag } from '../game/flags';
+import { CampaignApplier, type ApplierDeps } from './applier';
+import type { Recipe } from './recipes';
+
+const recipe = (id: string, flag: number, status: Recipe['status'] = 'verified'): Recipe => ({
+	id,
+	label: `Recipe ${id}`,
+	marker: flag,
+	ops: [{ op: 'setFlag', flag }],
+	status,
+	evidence: 'test',
+	skipped: []
+});
+
+const RECIPES = new Map([
+	['a', recipe('a', 0x820)],
+	['b', recipe('b', 0x821)],
+	['c', recipe('c', 0x822)],
+	['cand', recipe('cand', 0x823, 'candidate')]
+]);
+
+function game(over: Partial<ApplierDeps> = {}) {
+	const mem = new Map<number, number>();
+	const writes: number[] = [];
+	const write: Write = (a, d) => {
+		writes.push(a);
+		d.forEach((b, i) => mem.set(a + i, b));
+	};
+	const read: Read = (a, n) => Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
+	write(0x3005008, Uint8Array.of(0x2c, 0x55, 0x02, 0x02));
+	writes.length = 0;
+	const g = { safe: true, backups: 0, acks: [] as number[], writes, read, write };
+	const applier = new CampaignApplier({
+		read,
+		write,
+		isSafe: () => g.safe,
+		backup: async () => {
+			g.backups++;
+		},
+		sendAck: (v) => g.acks.push(v),
+		recipes: RECIPES,
+		allowCandidates: false,
+		...over
+	});
+	return { g, applier };
+}
+
+const ev = (version: number, recipeId: string) => ({ version, eventId: `e${version}`, recipeId });
+
+describe('CampaignApplier', () => {
+	it('applies in version order even when events arrive out of order', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(2, 'b'));
+		expect(await applier.tick()).toBe('idle'); // waits for version 1
+		applier.receive(ev(1, 'a'));
+		expect(await applier.tick()).toBe('applied');
+		expect(readFlag(g.read, 0x820) && !readFlag(g.read, 0x821)).toBe(true);
+		expect(await applier.tick()).toBe('applied');
+		expect(applier.state.applied).toBe(2);
+		expect(readFlag(g.read, 0x821)).toBe(true);
+	});
+
+	it('ignores duplicates and versions it already has', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'a'));
+		await applier.tick();
+		applier.receive(ev(1, 'a'));
+		expect(await applier.tick()).toBe('idle');
+		expect(g.backups).toBe(1);
+	});
+
+	it('waits without writing while the game is not at a safe point', async () => {
+		const { g, applier } = game();
+		g.safe = false;
+		applier.receive(ev(1, 'a'));
+		expect(await applier.tick()).toBe('waiting');
+		expect(g.writes).toEqual([]);
+		expect(g.backups).toBe(0);
+	});
+
+	it('writes nothing if the game leaves the safe point during the backup', async () => {
+		const { g, applier } = game({
+			backup: async () => {
+				g.safe = false;
+			}
+		});
+		applier.receive(ev(1, 'a'));
+		expect(await applier.tick()).toBe('waiting');
+		expect(g.writes).toEqual([]);
+		expect(applier.state.applied).toBe(0);
+	});
+
+	it('skips the backup and the writes when the marker is already set, and acks after the save', async () => {
+		const { g, applier } = game();
+		writeFlag(g.read, g.write, 0x820);
+		g.writes.length = 0;
+		applier.receive(ev(1, 'a'));
+		expect(await applier.tick()).toBe('applied');
+		expect(g.backups).toBe(0);
+		expect(g.writes).toEqual([]);
+		expect(g.acks).toEqual([]);
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+	});
+
+	it('acks only after an in-game save', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'a'));
+		await applier.tick();
+		expect(g.acks).toEqual([]);
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]); // nothing new to ack
+	});
+
+	it('re-applies an event whose marker vanished before the save (a reloaded state)', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'a'));
+		applier.receive(ev(2, 'b'));
+		await applier.tick();
+		await applier.tick();
+		g.write(0x202552c + 0xee0 + 0x104, Uint8Array.of(0b01)); // flag 0x821 cleared again
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+		expect(applier.state.applied).toBe(1);
+		expect(await applier.tick()).toBe('applied');
+		expect(readFlag(g.read, 0x821)).toBe(true);
+	});
+
+	it('blocks on an unknown recipe, and later events wait behind it', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'a'));
+		applier.receive(ev(2, 'from-a-newer-app'));
+		applier.receive(ev(3, 'c'));
+		await applier.tick();
+		expect(await applier.tick()).toBe('blocked');
+		expect(await applier.tick()).toBe('blocked');
+		expect(applier.state.blocked).toEqual({
+			version: 2,
+			label: 'from-a-newer-app',
+			reason: 'unknown-recipe'
+		});
+		expect(readFlag(g.read, 0x822)).toBe(false);
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+	});
+
+	it('blocks a candidate recipe unless candidates are allowed (DEV)', async () => {
+		const prod = game();
+		prod.applier.receive(ev(1, 'cand'));
+		expect(await prod.applier.tick()).toBe('blocked');
+		expect(prod.applier.state.blocked).toEqual({
+			version: 1,
+			label: 'Recipe cand',
+			reason: 'unverified'
+		});
+		expect(prod.g.writes).toEqual([]);
+
+		const dev = game({ allowCandidates: true });
+		dev.applier.receive(ev(1, 'cand'));
+		expect(await dev.applier.tick()).toBe('applied');
+	});
+
+	it('starts after the acked version from CampaignStatus', async () => {
+		const { g, applier } = game();
+		applier.status({ head: 3, acked: 2 });
+		applier.receive(ev(1, 'a'));
+		applier.receive(ev(2, 'b'));
+		applier.receive(ev(3, 'c'));
+		expect(await applier.tick()).toBe('applied');
+		expect(readFlag(g.read, 0x820) || readFlag(g.read, 0x821)).toBe(false);
+		expect(readFlag(g.read, 0x822)).toBe(true);
+		expect(applier.state).toMatchObject({ head: 3, acked: 2, applied: 3 });
+	});
+});
