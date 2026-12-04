@@ -24,14 +24,17 @@ const (
 // The sender's overworld position. Sent on change, at most 10 Hz; latest wins and
 // the server may drop it. Cosmetic only: it never changes either player's save.
 type PlayerStateUpdate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MapGroup      uint32                 `protobuf:"varint,1,opt,name=map_group,json=mapGroup,proto3" json:"map_group,omitempty"`
-	MapNum        uint32                 `protobuf:"varint,2,opt,name=map_num,json=mapNum,proto3" json:"map_num,omitempty"`
-	X             int32                  `protobuf:"varint,3,opt,name=x,proto3" json:"x,omitempty"`
-	Y             int32                  `protobuf:"varint,4,opt,name=y,proto3" json:"y,omitempty"`
-	Facing        uint32                 `protobuf:"varint,5,opt,name=facing,proto3" json:"facing,omitempty"`
-	Movement      uint32                 `protobuf:"varint,6,opt,name=movement,proto3" json:"movement,omitempty"`
-	Frame         uint32                 `protobuf:"varint,7,opt,name=frame,proto3" json:"frame,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	MapGroup uint32                 `protobuf:"varint,1,opt,name=map_group,json=mapGroup,proto3" json:"map_group,omitempty"`
+	MapNum   uint32                 `protobuf:"varint,2,opt,name=map_num,json=mapNum,proto3" json:"map_num,omitempty"`
+	X        int32                  `protobuf:"varint,3,opt,name=x,proto3" json:"x,omitempty"`
+	Y        int32                  `protobuf:"varint,4,opt,name=y,proto3" json:"y,omitempty"`
+	Facing   uint32                 `protobuf:"varint,5,opt,name=facing,proto3" json:"facing,omitempty"`
+	Movement uint32                 `protobuf:"varint,6,opt,name=movement,proto3" json:"movement,omitempty"`
+	Frame    uint32                 `protobuf:"varint,7,opt,name=frame,proto3" json:"frame,omitempty"`
+	// The sender's current overworld sprite as ROM addresses (ADR 0003). The receiver reads
+	// the pixels from its own ROM: rooms require the same ROM SHA-1. Absent from older clients.
+	Sprite        *OverworldSprite `protobuf:"bytes,8,opt,name=sprite,proto3" json:"sprite,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -115,12 +118,96 @@ func (x *PlayerStateUpdate) GetFrame() uint32 {
 	return 0
 }
 
+func (x *PlayerStateUpdate) GetSprite() *OverworldSprite {
+	if x != nil {
+		return x.Sprite
+	}
+	return nil
+}
+
+// Untrusted: the receiver validates every field and reads ROM only.
+type OverworldSprite struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tiles         uint32                 `protobuf:"varint,1,opt,name=tiles,proto3" json:"tiles,omitempty"`
+	Palette       uint32                 `protobuf:"varint,2,opt,name=palette,proto3" json:"palette,omitempty"`
+	Width         uint32                 `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
+	Height        uint32                 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
+	HFlip         bool                   `protobuf:"varint,5,opt,name=h_flip,json=hFlip,proto3" json:"h_flip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverworldSprite) Reset() {
+	*x = OverworldSprite{}
+	mi := &file_unbound_v1_overworld_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverworldSprite) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverworldSprite) ProtoMessage() {}
+
+func (x *OverworldSprite) ProtoReflect() protoreflect.Message {
+	mi := &file_unbound_v1_overworld_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverworldSprite.ProtoReflect.Descriptor instead.
+func (*OverworldSprite) Descriptor() ([]byte, []int) {
+	return file_unbound_v1_overworld_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OverworldSprite) GetTiles() uint32 {
+	if x != nil {
+		return x.Tiles
+	}
+	return 0
+}
+
+func (x *OverworldSprite) GetPalette() uint32 {
+	if x != nil {
+		return x.Palette
+	}
+	return 0
+}
+
+func (x *OverworldSprite) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *OverworldSprite) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *OverworldSprite) GetHFlip() bool {
+	if x != nil {
+		return x.HFlip
+	}
+	return false
+}
+
 var File_unbound_v1_overworld_proto protoreflect.FileDescriptor
 
 const file_unbound_v1_overworld_proto_rawDesc = "" +
 	"\n" +
 	"\x1aunbound/v1/overworld.proto\x12\n" +
-	"unbound.v1\"\xaf\x01\n" +
+	"unbound.v1\"\xe4\x01\n" +
 	"\x11PlayerStateUpdate\x12\x1b\n" +
 	"\tmap_group\x18\x01 \x01(\rR\bmapGroup\x12\x17\n" +
 	"\amap_num\x18\x02 \x01(\rR\x06mapNum\x12\f\n" +
@@ -128,7 +215,14 @@ const file_unbound_v1_overworld_proto_rawDesc = "" +
 	"\x01y\x18\x04 \x01(\x05R\x01y\x12\x16\n" +
 	"\x06facing\x18\x05 \x01(\rR\x06facing\x12\x1a\n" +
 	"\bmovement\x18\x06 \x01(\rR\bmovement\x12\x14\n" +
-	"\x05frame\x18\a \x01(\rR\x05frameb\x06proto3"
+	"\x05frame\x18\a \x01(\rR\x05frame\x123\n" +
+	"\x06sprite\x18\b \x01(\v2\x1b.unbound.v1.OverworldSpriteR\x06sprite\"\x86\x01\n" +
+	"\x0fOverworldSprite\x12\x14\n" +
+	"\x05tiles\x18\x01 \x01(\rR\x05tiles\x12\x18\n" +
+	"\apalette\x18\x02 \x01(\rR\apalette\x12\x14\n" +
+	"\x05width\x18\x03 \x01(\rR\x05width\x12\x16\n" +
+	"\x06height\x18\x04 \x01(\rR\x06height\x12\x15\n" +
+	"\x06h_flip\x18\x05 \x01(\bR\x05hFlipb\x06proto3"
 
 var (
 	file_unbound_v1_overworld_proto_rawDescOnce sync.Once
@@ -142,16 +236,18 @@ func file_unbound_v1_overworld_proto_rawDescGZIP() []byte {
 	return file_unbound_v1_overworld_proto_rawDescData
 }
 
-var file_unbound_v1_overworld_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_unbound_v1_overworld_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_unbound_v1_overworld_proto_goTypes = []any{
 	(*PlayerStateUpdate)(nil), // 0: unbound.v1.PlayerStateUpdate
+	(*OverworldSprite)(nil),   // 1: unbound.v1.OverworldSprite
 }
 var file_unbound_v1_overworld_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: unbound.v1.PlayerStateUpdate.sprite:type_name -> unbound.v1.OverworldSprite
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_unbound_v1_overworld_proto_init() }
@@ -165,7 +261,7 @@ func file_unbound_v1_overworld_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_unbound_v1_overworld_proto_rawDesc), len(file_unbound_v1_overworld_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

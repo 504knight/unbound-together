@@ -15,8 +15,9 @@ Known small issues that were deliberately deferred. Each line says where the iss
 ## From Plan B (2026-12-04)
 
 - [ ] **Invite codes use `byte % 31`**, a slight bias over 31⁶ codes. Use rejection sampling if codes ever need to be unguessable.
-- [ ] **Overlay smoothness is checked by unit tests only.** The desktop check used still screenshots. Check by eye on the phones that the marker moves smoothly while walking and running.
-- [ ] **Native partner sprite** (ADR 0002): needs a collision-free object and a save-safe path. Revisit after Phase 4 if wanted.
+- [ ] **Overlay smoothness is checked by unit tests only.** The desktop check used still screenshots. Check by eye on the phones that the partner moves smoothly while walking and running.
+- [x] **Partner sprite:** done as an overlay sprite decoded from the local ROM (ADR 0003).
+- [ ] **Native in-game partner** (ADR 0002): it needs a collision-free object and a save-safe path. Revisit after Phase 4 if wanted.
 - [ ] **`gSpriteCoordOffsetX/Y` are unverified** (static references only). They are not used yet.
 
 ## From Phase 3 (2026-12-04)
@@ -35,6 +36,13 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **The "waiting for an app update" message is only in the menu.** Toast once when a block starts.
 - [ ] **A player whose partner abandons the room stays in it** (`UNIQUE(user_id)`) until they leave. Consider offering to leave when the partner has been gone for long.
 - [ ] **The ack is decided at the save flush, not from the save file.** Safe in practice (the game saves from its menu), but parsing the flag from the exported `.sav` would make it exact. Do it before verifying the first recipe on iOS, where the timing is slower.
+
+## From the partner sprite (2026-12-04)
+
+- [ ] **Tint the partner at night.** The partner is drawn untinted, so in the evening and at night it is brighter than the scene. Fitting the local player's own palette gives the scene's per-channel tint (ADR 0003), which could be applied to the partner.
+- [ ] **Layering.** The sprite draws above roofs, tall grass and text boxes, as the marker did. Hiding it while a text box or menu is open would need a reliable signal; `sScriptContext2Enabled` is one candidate.
+- [ ] **Other looks, bikes and surfing are unobserved.** Only the default look on foot was checked. The palette fit and the sprite fields are generic, but check one other look and a bike on the phones.
+- [ ] **Animation is sent at ≤ 10 Hz.** Walking frames change about every 133 ms, so the partner's steps can look choppy. If it shows on the phones, animate the walk on the receiver from movement instead.
 
 ## Open questions
 

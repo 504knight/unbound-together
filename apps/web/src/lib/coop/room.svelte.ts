@@ -3,7 +3,8 @@
  * plain words, and the partner's latest positions for the overlay. Wraps a NetClient.
  */
 import type { CampaignApplier } from '../campaign/applier';
-import type { PlayerState } from '../game/player-state';
+import { samePlace, type PlayerState } from '../game/player-state';
+import { validSpriteRef, type SpriteRef } from '../game/sprite-ref';
 import type { ConnState, NetClient } from '../net/client';
 import type { Envelope } from '../net/codec';
 import type { Member } from '../net/gen/unbound/v1/room_pb';
@@ -38,6 +39,7 @@ export class RoomController {
 
 	#prev: Timed | null = null;
 	#cur: Timed | null = null;
+	#partnerSprite: SpriteRef | null = null;
 	readonly #publisher: PresencePublisher;
 
 	constructor(
@@ -123,6 +125,11 @@ export class RoomController {
 		};
 	}
 
+	/** The partner's last valid sprite (ROM addresses), or null to draw the marker. */
+	partnerSprite(): SpriteRef | null {
+		return this.#cur && this.partner?.online ? this.#partnerSprite : null;
+	}
+
 	#receive(env: Envelope): void {
 		const p = env.payload;
 		switch (p.case) {
@@ -153,9 +160,26 @@ export class RoomController {
 				}
 				return;
 			case 'playerState': {
-				const { mapGroup, mapNum, x, y, facing, movement } = p.value;
+				const { mapGroup, mapNum, x, y, facing, movement, sprite } = p.value;
+				const moved =
+					this.#cur && (this.#cur.state.mapGroup !== mapGroup || this.#cur.state.mapNum !== mapNum);
+				const incoming = sprite
+					? {
+							tiles: sprite.tiles,
+							palette: sprite.palette,
+							width: sprite.width,
+							height: sprite.height,
+							hFlip: sprite.hFlip
+						}
+					: undefined;
+				// Untrusted: keep the last good sprite through gaps, but not across a map change.
+				if (validSpriteRef(incoming)) this.#partnerSprite = incoming;
+				else if (moved) this.#partnerSprite = null;
+				const state = { mapGroup, mapNum, x, y, facing, movement };
+				// A sprite-only update (walk frame mid-step) must not restart the interpolation.
+				if (this.#cur && samePlace(state, this.#cur.state)) return;
 				this.#prev = this.#cur;
-				this.#cur = { state: { mapGroup, mapNum, x, y, facing, movement }, atMs: this.now() };
+				this.#cur = { state, atMs: this.now() };
 				return;
 			}
 			case 'campaignStatus':
@@ -182,6 +206,7 @@ export class RoomController {
 	#forgetPartner(): void {
 		this.#prev = null;
 		this.#cur = null;
+		this.#partnerSprite = null;
 	}
 
 	#leftRoom(): void {

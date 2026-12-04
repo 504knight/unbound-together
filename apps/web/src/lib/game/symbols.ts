@@ -7,7 +7,7 @@ export interface Candidate {
 	name: string;
 	address: number;
 	size: number;
-	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h';
+	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h' | 'runtime search (ADR 0003)';
 }
 
 const c = (
@@ -41,6 +41,8 @@ export const CANDIDATES = [
 	c('gBattlerControllerFuncs', 0x3004fe0, 16),
 	c('gPlayerAvatar', 0x2037078, 0x24, 'CFRU include/global.fieldmap.h'),
 	c('gEventObjects', 0x2036e38, 16 * 0x24),
+	c('gSprites', 0x202063c, 64 * 0x44),
+	c('gObjectEventPalettes', 0x8eb9e9c, 255 * 8, 'runtime search (ADR 0003)'),
 	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
 	c('gSpriteCoordOffsetY', 0x2021bca, 2),
 	c('sScriptContext2Enabled', 0x3000f9c, 1)
@@ -86,3 +88,10 @@ export function codeAnchor(name: CodeAnchorName): number {
 export const BATTLE_MON_SIZE = 0x58;
 /** sizeof(struct EventObject) (CFRU include/global.fieldmap.h). */
 export const EVENT_OBJECT_SIZE = 0x24;
+
+/** sizeof(struct Sprite) (CFRU include/sprite.h). Fields used: see ADR 0003. */
+export const SPRITE_SIZE = 0x44;
+/** Object-event palette table entries (ADR 0003): {u32 data, u16 tag, u16 pad}. */
+export const OBJECT_EVENT_PALETTE_COUNT = 255;
+export const OBJ_VRAM = 0x06010000;
+export const OBJ_PALETTE_RAM = 0x05000200;

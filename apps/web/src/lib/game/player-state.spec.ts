@@ -34,11 +34,23 @@ describe('readPlayerState', () => {
 });
 
 describe('samePlayerState', () => {
+	it('sees a change of sprite frame on the same tile', () => {
+		const sprite = { tiles: 0x08ef3ec8, palette: 0x08ef66c8, width: 32, height: 32, hFlip: false };
+		expect(samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite } })).toBe(true);
+		expect(
+			samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite, tiles: 0x08ef40c8 } })
+		).toBe(false);
+		expect(samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite, hFlip: true } })).toBe(
+			false
+		);
+		expect(samePlayerState({ ...at, sprite }, at)).toBe(false);
+	});
+
 	it('is true only when every field matches', () => {
 		expect(samePlayerState(at, { ...at })).toBe(true);
 		expect(samePlayerState(null, null)).toBe(true);
 		expect(samePlayerState(at, null)).toBe(false);
-		for (const k of Object.keys(at) as (keyof PlayerState)[]) {
+		for (const k of ['mapGroup', 'mapNum', 'x', 'y', 'facing', 'movement'] as const) {
 			expect(samePlayerState(at, { ...at, [k]: at[k] + 1 })).toBe(false);
 		}
 	});
