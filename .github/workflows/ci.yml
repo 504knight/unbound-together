@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # Protocol generation builds protoc-gen-go from the server module.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - run: pnpm install --frozen-lockfile
+      - name: Format and lint
+        run: pnpm lint
+      - name: Types
+        run: pnpm check
+      - name: Unit tests
+        run: pnpm --filter web test
+      - name: Generated protobuf code is up to date
+        run: scripts/ci/check-generated.sh
+      - name: Emulator build matches its patches
+        run: scripts/ci/check-wasm-build-info.sh
+
+  server:
+    name: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ut
+          POSTGRES_PASSWORD: ut
+          POSTGRES_DB: ut
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ut"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: apps/server
+    env:
+      UT_TEST_DATABASE_URL: postgres://ut:ut@localhost:5432/ut?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Run gofmt -w on:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: Tests (with Postgres, race detector)
+        run: go test -race ./...
