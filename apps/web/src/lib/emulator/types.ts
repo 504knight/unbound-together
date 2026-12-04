@@ -44,7 +44,14 @@ export interface EmulatorCore {
  * Addresses are GBA bus addresses (EWRAM 0x02000000, IWRAM 0x03000000, ROM 0x08000000).
  */
 export interface EmulatorDebug {
+	/** A consistent copy: pauses the core thread (blocks this thread ~1–5 ms). */
 	readBytes(address: number, length: number): Uint8Array;
+	/**
+	 * Without pausing the core: RAM, VRAM, palette, OAM and ROM come straight from the
+	 * heap and may show a frame in progress. For cosmetic readers that run every frame
+	 * (the partner overlay); anything that decides or writes uses readBytes.
+	 */
+	peekBytes(address: number, length: number): Uint8Array;
 	writeBytes(address: number, data: Uint8Array): void;
 	/** Stepped mode freezes the game between explicit `stepFrames` calls. Off by default. */
 	setStepped(on: boolean): void;
