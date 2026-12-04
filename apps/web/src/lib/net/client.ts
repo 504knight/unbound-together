@@ -30,6 +30,10 @@ export interface NetClientDeps {
 
 export const RECONNECT_MS = [500, 1000, 2000, 4000, 8000] as const;
 export const PING_EVERY_MS = 10_000;
+/** A socket silent this long is treated as dead (half-open after sleep or a network change). */
+export const DEAD_AFTER_MS = 25_000;
+/** How long checkAlive waits for any reply to its ping. */
+export const PROBE_MS = 5_000;
 /** The server keeps a dropped session this long (session.ResumeGrace); after it, resuming is pointless. */
 export const RESUME_GRACE_MS = 120_000;
 const STORAGE_KEY = 'ut-net';
@@ -52,6 +56,9 @@ export class NetClient {
 	#lastSeq = 0n;
 	#attempt = 0;
 	#droppedAt = 0;
+	#lastRecvAt = 0;
+	#received = 0;
+	#cancelProbe: (() => void) | null = null;
 	#queue: Payload[] = [];
 	#cancelTimer: (() => void) | null = null;
 	readonly #listeners = new Set<(env: Envelope) => void>();
@@ -106,6 +113,23 @@ export class NetClient {
 		this.#stop('closed');
 	}
 
+	/**
+	 * Pings now and drops the socket if nothing comes back within PROBE_MS. Call it when the
+	 * page becomes visible or the device comes back online: iOS can leave a socket half-open.
+	 */
+	checkAlive(): void {
+		if (this.#state !== 'online') return;
+		const before = this.#received;
+		this.#write({
+			case: 'ping',
+			value: { clientMs: BigInt(Math.round(this.deps.now())) } as never
+		});
+		this.#cancelProbe?.();
+		this.#cancelProbe = this.deps.setTimer(() => {
+			if (this.#state === 'online' && this.#received === before) this.#lost();
+		}, PROBE_MS);
+	}
+
 	#open(): void {
 		const socket = this.deps.open(this.url);
 		socket.binaryType = 'arraybuffer';
@@ -125,24 +149,33 @@ export class NetClient {
 		};
 		socket.onmessage = (ev) => {
 			if (socket !== this.#socket) return;
+			this.#lastRecvAt = this.deps.now();
+			this.#received++;
 			const env = decode(ev.data instanceof Uint8Array ? ev.data : new Uint8Array(ev.data));
 			if (env) this.#receive(env);
 		};
 		socket.onclose = () => {
-			if (socket !== this.#socket) return;
-			this.#socket = null;
-			this.#cancelTimer?.();
-			if (this.#state === 'room-lost' || this.#state === 'closed') return;
-			if (this.#state !== 'reconnecting') this.#droppedAt = this.deps.now();
-			else if (this.deps.now() - this.#droppedAt > RESUME_GRACE_MS) {
-				this.#stop('room-lost');
-				return;
-			}
-			this.#setState('reconnecting');
-			const delay = RECONNECT_MS[Math.min(this.#attempt, RECONNECT_MS.length - 1)];
-			this.#attempt++;
-			this.#cancelTimer = this.deps.setTimer(() => this.#open(), delay);
+			if (socket === this.#socket) this.#lost();
 		};
+	}
+
+	/** The current socket is gone (closed, or found dead): reconnect with backoff. */
+	#lost(): void {
+		const socket = this.#socket;
+		this.#socket = null;
+		socket?.close();
+		this.#cancelTimer?.();
+		this.#cancelProbe?.();
+		if (this.#state === 'room-lost' || this.#state === 'closed') return;
+		if (this.#state !== 'reconnecting') this.#droppedAt = this.deps.now();
+		else if (this.deps.now() - this.#droppedAt > RESUME_GRACE_MS) {
+			this.#stop('room-lost');
+			return;
+		}
+		this.#setState('reconnecting');
+		const delay = RECONNECT_MS[Math.min(this.#attempt, RECONNECT_MS.length - 1)];
+		this.#attempt++;
+		this.#cancelTimer = this.deps.setTimer(() => this.#open(), delay);
 	}
 
 	#receive(env: Envelope): void {
@@ -180,6 +213,7 @@ export class NetClient {
 
 	#goOnline(): void {
 		this.#attempt = 0;
+		this.#lastRecvAt = this.deps.now();
 		this.#setState('online');
 		const queued = this.#queue;
 		this.#queue = [];
@@ -191,6 +225,10 @@ export class NetClient {
 		this.#cancelTimer?.();
 		this.#cancelTimer = this.deps.setTimer(() => {
 			if (this.#state !== 'online') return;
+			if (this.deps.now() - this.#lastRecvAt > DEAD_AFTER_MS) {
+				this.#lost();
+				return;
+			}
 			this.#write({
 				case: 'ping',
 				value: { clientMs: BigInt(Math.round(this.deps.now())) } as never
@@ -204,6 +242,8 @@ export class NetClient {
 		this.#queue = [];
 		this.#cancelTimer?.();
 		this.#cancelTimer = null;
+		this.#cancelProbe?.();
+		this.#cancelProbe = null;
 		const s = this.#socket;
 		this.#socket = null;
 		s?.close();

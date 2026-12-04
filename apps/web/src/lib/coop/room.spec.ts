@@ -18,7 +18,8 @@ function fakeNet() {
 		send: (p) => sent.push(p),
 		on: (fn) => ((onEnv = fn), () => {}),
 		onState: (fn) => ((onState = fn), () => {}),
-		close: () => {}
+		close: () => {},
+		checkAlive: () => {}
 	};
 	const deliver = (payload: Envelope['payload']) => onEnv(create(EnvelopeSchema, { payload }));
 	return { net, sent, deliver, setState: (s: ConnState) => onState(s) };
@@ -89,5 +90,16 @@ describe('RoomController', () => {
 		f.deliver({ case: 'roomState', value: { inviteCode: 'ABC234', members: [me, pal] } as never });
 		room.publish(at(1), 2);
 		expect(f.sent.map((p) => p.case)).toEqual(['playerState']);
+	});
+
+	it('resends the current position after its own reconnect (the partner may hold a stale one)', () => {
+		const s = inRoom();
+		s.tick(1000);
+		s.room.publish(at(1), 1);
+		s.setState('reconnecting');
+		s.setState('online');
+		s.tick(1000);
+		s.room.publish(at(1), 2);
+		expect(s.sent.filter((p) => p.case === 'playerState')).toHaveLength(2);
 	});
 });

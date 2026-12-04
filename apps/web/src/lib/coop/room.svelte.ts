@@ -11,7 +11,7 @@ import { interpolate, PresencePublisher, PUBLISH_MIN_MS, STEP_MS, type Timed } f
 
 export type RoomNet = Pick<
 	NetClient,
-	'state' | 'lastRoomCode' | 'connect' | 'send' | 'on' | 'onState' | 'close'
+	'state' | 'lastRoomCode' | 'connect' | 'send' | 'on' | 'onState' | 'close' | 'checkAlive'
 >;
 export type RoomMember = Pick<Member, 'sessionId' | 'displayName' | 'online'>;
 
@@ -47,6 +47,8 @@ export class RoomController {
 		net.on((env) => this.#receive(env));
 		net.onState((s) => {
 			this.conn = s;
+			// After our own reconnect the partner may hold a stale position: send ours again.
+			if (s === 'online') this.#publisher.reset();
 			if (s === 'room-lost') {
 				this.#leftRoom();
 				this.error = 'Room closed. You can keep playing on your own.';
@@ -75,6 +77,11 @@ export class RoomController {
 
 	leave(): void {
 		this.net.send({ case: 'roomLeave', value: {} as never });
+	}
+
+	/** Probe the connection (page became visible or the device came back online). */
+	checkAlive(): void {
+		this.net.checkAlive();
 	}
 
 	disconnect(): void {

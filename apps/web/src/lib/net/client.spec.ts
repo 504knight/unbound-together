@@ -1,6 +1,14 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
-import { NetClient, RECONNECT_MS, RESUME_GRACE_MS, type SocketLike } from './client';
+import {
+	DEAD_AFTER_MS,
+	NetClient,
+	PING_EVERY_MS,
+	PROBE_MS,
+	RECONNECT_MS,
+	RESUME_GRACE_MS,
+	type SocketLike
+} from './client';
 import { decode, encode, type Envelope } from './codec';
 import { EnvelopeSchema } from './gen/unbound/v1/envelope_pb';
 import { ErrorCode } from './gen/unbound/v1/session_pb';
@@ -184,5 +192,31 @@ describe('NetClient', () => {
 			sessionToken: 't',
 			roomCode: 'ABC234'
 		});
+	});
+
+	it('treats a silent socket as dropped and reconnects (half-open after sleep)', () => {
+		const s = online();
+		s.advance(DEAD_AFTER_MS + PING_EVERY_MS);
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(RECONNECT_MS[0]);
+		expect(s.sockets).toHaveLength(2);
+	});
+
+	it('keeps a socket that answers pings', () => {
+		const s = online();
+		for (let t = 0; t < 6; t++) {
+			s.advance(PING_EVERY_MS);
+			s.last().deliver({ case: 'pong', value: {} as never });
+		}
+		expect(s.client.state).toBe('online');
+		expect(s.sockets).toHaveLength(1);
+	});
+
+	it('checkAlive drops a socket that does not answer within PROBE_MS', () => {
+		const s = online();
+		s.client.checkAlive();
+		expect(s.last().sent.at(-1)?.payload.case).toBe('ping');
+		s.advance(PROBE_MS);
+		expect(s.client.state).toBe('reconnecting');
 	});
 });

@@ -218,6 +218,8 @@
 	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).
 	function onVisibility() {
 		if (document.visibilityState === 'hidden' && mode === 'playing') void core.persist();
+		// iOS may leave the WebSocket half-open while the phone was locked.
+		if (document.visibilityState === 'visible') room?.checkAlive();
 	}
 
 	if (import.meta.env.DEV) {
@@ -230,7 +232,11 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+<svelte:window
+	onkeydown={(e) => onKey(e, true)}
+	onkeyup={(e) => onKey(e, false)}
+	ononline={() => room?.checkAlive()}
+/>
 <svelte:document onvisibilitychange={onVisibility} />
 
 <div class="app" class:playing={mode === 'playing'}>
