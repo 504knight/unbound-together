@@ -20,6 +20,7 @@
 	} from '#lib/game/checks.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
 	import { isSafePoint } from '#lib/game/safe-point.ts';
+	import { diffProgress, type ProgressDiff } from '#lib/campaign/diff.ts';
 	import { readPlayerState } from '#lib/game/player-state.ts';
 	import { hashMemory, maskAt, type InputEvent } from '#lib/game/replay.ts';
 	import { candidate } from '#lib/game/symbols.ts';
@@ -35,6 +36,9 @@
 	let running = $state(false);
 	let results: CheckResult[] = $state([]);
 	let replayHashes: string[] = $state([]);
+	let diffBefore = $state('gym1-before.state');
+	let diffAfter = $state('gym1-after.state');
+	let progressDiff: ProgressDiff | null = $state(null);
 	/** Badges the trainer card shows in overworld.state (?badges=N). */
 	let expectedBadges = $state(
 		Number(new URLSearchParams(globalThis.location?.search ?? '').get('badges') ?? NaN)
@@ -233,6 +237,31 @@
 		}
 	}
 
+	/** Loads a fixture and copies its SaveBlock1 flags and vars into a standalone Read. */
+	async function snapshot(name: string): Promise<Read> {
+		await core.loadStateBytes(await fetchFixture(name));
+		const ptrBytes = core.readBytes(candidate('gSaveBlock1').address, 4);
+		const ptr = new DataView(ptrBytes.buffer).getUint32(0, true);
+		const block = core.readBytes(ptr, 0x1200).slice();
+		const pointer = candidate('gSaveBlock1').address;
+		return (address, length) =>
+			address === pointer
+				? ptrBytes.slice(0, length)
+				: block.slice(address - ptr, address - ptr + length);
+	}
+
+	/** Flags set or cleared and vars changed between two fixtures (e.g. before/after a gym). */
+	async function runDiff() {
+		try {
+			const before = await snapshot(diffBefore);
+			const after = await snapshot(diffAfter);
+			progressDiff = diffProgress(before, after);
+			status = `Diffed ${diffBefore} → ${diffAfter}`;
+		} catch (e) {
+			status = `Diff stopped: ${e instanceof Error ? e.message : String(e)}`;
+		}
+	}
+
 	function copyResults() {
 		void navigator.clipboard.writeText(JSON.stringify(results, null, 2));
 		status = 'Results copied as JSON';
@@ -273,6 +302,28 @@
 			<button onclick={copyResults} disabled={results.length === 0}>Copy JSON</button>
 			<button onclick={runReplay} disabled={!running}>Run replay</button>
 		</div>
+		<div class="row">
+			<input bind:value={diffBefore} aria-label="Before fixture" />
+			<input bind:value={diffAfter} aria-label="After fixture" />
+			<button onclick={runDiff} disabled={!running}>Diff states</button>
+		</div>
+		{#if progressDiff}
+			<p>
+				Flags set: <code>
+					{progressDiff.flagsSet.map((f) => '0x' + f.toString(16)).join(' ') || 'none'}
+				</code><br />
+				Flags cleared:
+				<code>
+					{progressDiff.flagsCleared.map((f) => '0x' + f.toString(16)).join(' ') || 'none'}
+				</code><br />
+				Vars:
+				<code>
+					{progressDiff.vars
+						.map((v) => `0x${v.id.toString(16)}: ${v.before} → ${v.after}`)
+						.join(', ') || 'none'}
+				</code>
+			</p>
+		{/if}
 		{#if replayHashes.length}
 			<p>
 				Replay SHA-1 (EWRAM+IWRAM after {REPLAY_FRAMES} frames):
