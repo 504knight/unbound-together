@@ -104,6 +104,56 @@ describe('RoomController', () => {
 	});
 });
 
+describe('RoomController partner sprite', () => {
+	const sprite = { tiles: 0x08ef3ec8, palette: 0x08ef66c8, width: 32, height: 32, hFlip: false };
+	const withSprite = (x: number, sp: unknown, mapNum = 1) =>
+		({ ...at(x), mapNum, sprite: sp }) as never;
+
+	it('takes a valid sprite from the partner', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		expect(s.room.partnerSprite()).toEqual(sprite);
+	});
+
+	it('keeps the last valid sprite when an update has none', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		s.deliver({ case: 'playerState', value: withSprite(11, undefined) });
+		expect(s.room.partnerSprite()).toEqual(sprite);
+	});
+
+	it('ignores an invalid sprite and keeps the previous one', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		s.deliver({ case: 'playerState', value: withSprite(11, { ...sprite, tiles: 0x02000000 }) });
+		expect(s.room.partnerSprite()).toEqual(sprite);
+	});
+
+	it('drops the sprite after a map change that brings none', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		s.deliver({ case: 'playerState', value: withSprite(10, undefined, 2) });
+		expect(s.room.partnerSprite()).toBeNull();
+	});
+
+	it('has no sprite for an older client that never sends one, or an offline partner', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: at(10) as never });
+		expect(s.room.partnerSprite()).toBeNull();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		s.deliver({ case: 'memberPresence', value: { userId: 'pal', online: false } as never });
+		expect(s.room.partnerSprite()).toBeNull();
+	});
+
+	it('sends the local sprite with the position', () => {
+		const s = inRoom();
+		s.tick(1000);
+		s.room.publish({ ...at(1), sprite }, 1);
+		const sent = s.sent.find((p) => p.case === 'playerState');
+		expect(sent?.value).toMatchObject({ x: 1, sprite });
+	});
+});
+
 describe('RoomController campaign', () => {
 	function withCampaign() {
 		const f = fakeNet();

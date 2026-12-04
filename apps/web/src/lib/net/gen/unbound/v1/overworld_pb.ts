@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_overworld: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSJ+ChFQbGF5ZXJTdGF0ZVVwZGF0ZRIRCgltYXBfZ3JvdXAYASABKA0SDwoHbWFwX251bRgCIAEoDRIJCgF4GAMgASgFEgkKAXkYBCABKAUSDgoGZmFjaW5nGAUgASgNEhAKCG1vdmVtZW50GAYgASgNEg0KBWZyYW1lGAcgASgNYgZwcm90bzM'
+		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSKrAQoRUGxheWVyU3RhdGVVcGRhdGUSEQoJbWFwX2dyb3VwGAEgASgNEg8KB21hcF9udW0YAiABKA0SCQoBeBgDIAEoBRIJCgF5GAQgASgFEg4KBmZhY2luZxgFIAEoDRIQCghtb3ZlbWVudBgGIAEoDRINCgVmcmFtZRgHIAEoDRIrCgZzcHJpdGUYCCABKAsyGy51bmJvdW5kLnYxLk92ZXJ3b3JsZFNwcml0ZSJgCg9PdmVyd29ybGRTcHJpdGUSDQoFdGlsZXMYASABKA0SDwoHcGFsZXR0ZRgCIAEoDRINCgV3aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDgoGaF9mbGlwGAUgASgIYgZwcm90bzM'
 	);
 
 /**
@@ -56,6 +56,14 @@ export type PlayerStateUpdate = Message<'unbound.v1.PlayerStateUpdate'> & {
 	 * @generated from field: uint32 frame = 7;
 	 */
 	frame: number;
+
+	/**
+	 * The sender's current overworld sprite as ROM addresses (ADR 0003). The receiver reads
+	 * the pixels from its own ROM: rooms require the same ROM SHA-1. Absent from older clients.
+	 *
+	 * @generated from field: unbound.v1.OverworldSprite sprite = 8;
+	 */
+	sprite?: OverworldSprite | undefined;
 };
 
 /**
@@ -65,3 +73,43 @@ export type PlayerStateUpdate = Message<'unbound.v1.PlayerStateUpdate'> & {
 export const PlayerStateUpdateSchema: GenMessage<PlayerStateUpdate> =
 	/*@__PURE__*/
 	messageDesc(file_unbound_v1_overworld, 0);
+
+/**
+ * Untrusted: the receiver validates every field and reads ROM only.
+ *
+ * @generated from message unbound.v1.OverworldSprite
+ */
+export type OverworldSprite = Message<'unbound.v1.OverworldSprite'> & {
+	/**
+	 * @generated from field: uint32 tiles = 1;
+	 */
+	tiles: number;
+
+	/**
+	 * @generated from field: uint32 palette = 2;
+	 */
+	palette: number;
+
+	/**
+	 * @generated from field: uint32 width = 3;
+	 */
+	width: number;
+
+	/**
+	 * @generated from field: uint32 height = 4;
+	 */
+	height: number;
+
+	/**
+	 * @generated from field: bool h_flip = 5;
+	 */
+	hFlip: boolean;
+};
+
+/**
+ * Describes the message unbound.v1.OverworldSprite.
+ * Use `create(OverworldSpriteSchema)` to create a new message.
+ */
+export const OverworldSpriteSchema: GenMessage<OverworldSprite> =
+	/*@__PURE__*/
+	messageDesc(file_unbound_v1_overworld, 1);

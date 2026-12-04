@@ -22,6 +22,7 @@
 	import { RoomController } from '#lib/coop/room.svelte.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
 	import { readPlayerState } from '#lib/game/player-state.ts';
+	import { SpriteReader } from '#lib/game/sprite-ref.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
 
@@ -117,8 +118,15 @@
 	});
 
 	// Presence reads memory only while the game is running.
-	const readSelf = () =>
-		mode === 'playing' && !paused ? readPlayerState((a, n) => core.readBytes(a, n)) : null;
+	const spriteReader = new SpriteReader();
+	const readSelf = () => {
+		if (mode !== 'playing' || paused) return null;
+		const read = (a: number, n: number) => core.readBytes(a, n);
+		const state = readPlayerState(read);
+		if (!state) return null;
+		const sprite = spriteReader.read(read);
+		return sprite ? { ...state, sprite } : state;
+	};
 	const inBattle = () =>
 		decodeMain(core.readBytes(candidate('gMain').address, 0x40)).callback2 ===
 		codeAnchor('BattleMainCB2');

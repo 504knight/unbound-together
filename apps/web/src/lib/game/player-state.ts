@@ -4,6 +4,7 @@
  * docs/research/address-verification.md for the runtime evidence.
  */
 import type { Read } from './checks';
+import type { SpriteRef } from './sprite-ref';
 import { candidate, EVENT_OBJECT_SIZE } from './symbols';
 
 export interface PlayerState {
@@ -16,6 +17,8 @@ export interface PlayerState {
 	facing: number;
 	/** gPlayerAvatar.flags: on foot, bikes, surfing… */
 	movement: number;
+	/** The current overworld sprite as ROM addresses (ADR 0003), when it could be checked. */
+	sprite?: SpriteRef;
 }
 
 const EWRAM_START = 0x02000000;
@@ -49,6 +52,18 @@ export function samePlayerState(a: PlayerState | null, b: PlayerState | null): b
 		a.x === b.x &&
 		a.y === b.y &&
 		a.facing === b.facing &&
-		a.movement === b.movement
+		a.movement === b.movement &&
+		sameSprite(a.sprite, b.sprite)
+	);
+}
+
+function sameSprite(a: SpriteRef | undefined, b: SpriteRef | undefined): boolean {
+	if (!a || !b) return a === b;
+	return (
+		a.tiles === b.tiles &&
+		a.palette === b.palette &&
+		a.width === b.width &&
+		a.height === b.height &&
+		a.hFlip === b.hFlip
 	);
 }

@@ -12,4 +12,16 @@ message PlayerStateUpdate {
   uint32 facing = 5;
   uint32 movement = 6;
   uint32 frame = 7;
+  // The sender's current overworld sprite as ROM addresses (ADR 0003). The receiver reads
+  // the pixels from its own ROM: rooms require the same ROM SHA-1. Absent from older clients.
+  OverworldSprite sprite = 8;
+}
+
+// Untrusted: the receiver validates every field and reads ROM only.
+message OverworldSprite {
+  uint32 tiles = 1;
+  uint32 palette = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bool h_flip = 5;
 }
