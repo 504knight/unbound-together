@@ -20,10 +20,9 @@
 	import { GYM_RECIPES } from '#lib/campaign/recipes.ts';
 	import { isSafePoint } from '#lib/game/safe-point.ts';
 	import { RoomController } from '#lib/coop/room.svelte.ts';
-	import { decodeMain } from '#lib/game/main-struct.ts';
 	import { readPlayerState, StepTimer } from '#lib/game/player-state.ts';
 	import { SpriteReader } from '#lib/game/sprite-ref.ts';
-	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { TintTracker } from '#lib/game/scene-tint.ts';
 	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
 
 	const ROM_NAME = 'unbound.gba';
@@ -130,9 +129,12 @@
 		const sprite = spriteReader.read(read);
 		return sprite ? { ...state, sprite } : state;
 	};
-	const inBattle = () =>
-		decodeMain(core.peekBytes(candidate('gMain').address, 0x40)).callback2 ===
-		codeAnchor('BattleMainCB2');
+	// The partner shows only on the plain overworld: not in a battle, a menu, a conversation
+	// or a scene (the same check shared progress waits for).
+	const peek = (a: number, n: number) => core.peekBytes(a, n);
+	const hidden = () => !isSafePoint(peek);
+	const tintTracker = new TintTracker();
+	const tint = () => tintTracker.at(peek, spriteReader.paletteSlot);
 
 	onDestroy(() => {
 		stopCampaign();
@@ -359,7 +361,8 @@
 			{#if room?.code && mode === 'playing'}<PartnerOverlay
 					{room}
 					{readSelf}
-					{inBattle}
+					{hidden}
+					{tint}
 					readMemory={(a: number, n: number) => core.peekBytes(a, n)}
 					emulatorFrame={() => core.frameCount()}
 				/>{/if}
