@@ -26,6 +26,27 @@ Goal: Unbound 2.1.1.1 runs from a user-supplied ROM in Safari and as a Home Scre
 
 **Exit:** two phones in one room see each other move, and the battle spike has an ADR decision.
 
+### Plan A outcome (2026-12-04): **Go** for Plan C (battle spike)
+
+Items 1–2 done. Evidence is in [`docs/research/address-verification.md`](../research/address-verification.md).
+
+- **Emulator.** A reproducible WASM build from pinned thenick775/mgba plus patches 0001–0003 adds:
+  - memory read and write
+  - exact stepped frames
+  - an exact key mask
+  - a fake-epoch clock
+  - save states as in-memory bytes
+- **Verified symbols:** `gPlayerPartyCount`, `gPlayerParty`, `gEnemyParty`, `gSaveBlock1`/`gSaveBlock2` (pointer range only), `gMain` (+0x24, +0x28), `gBattleTypeFlags`.
+  - Each passed runtime checks on the owner's fixtures and has static ROM references.
+- **Unverified:** `gBattleOutcome`. This plan had no runtime check for it.
+- **Rejected:** none.
+- **Pokémon layout:** unencrypted CFRU `struct Pokemon` (`plain-cfru`).
+- **Determinism:** the same state, inputs and clock give the same EWRAM+IWRAM hash in Chrome (4 runs) and Safari after 600 frames of a trainer battle.
+- **Carried into Plan C:**
+  - Stepped mode costs about 12–16 ms per frame including JS polling, so lockstep pacing must budget for it.
+  - Set the clock after loading a state, because states restore their own clock mode.
+  - The fork's `timestepSync` catch-up loop is off while stepped. Normal play keeps it.
+
 ## Phase 3: Saves + shared campaign (≈2–3 weeks)
 
 Postgres schema, campaign event log, idempotent events, acks, catch-up sync, recipe engine with safe-point application, gym recipes (8 badges) derived and tested from save fixtures. Tests: duplicate events, version ordering, offline catch-up.
