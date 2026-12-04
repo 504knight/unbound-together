@@ -101,3 +101,20 @@ Probe *Run checks* in Chrome (`/dev/probe?badges=0`), stepped mode, 30/30 checks
 | `CB2_Overworld` (code) | 0x080565B5 | `gMain.callback2` equals it while idle, walking, in the Start menu and during the trainer's approach | **verified** |
 
 `isSafePoint` is these two together: `callback2 == CB2_Overworld` and no script holding the player.
+
+## Overworld sprite and palette (partner sprite Task 1, 2026-12-04)
+
+Chrome `/dev/probe` on `overworld.state`, read from the page console with the probe's core in stepped mode. Inputs were set with `setKeys`, and the time of day with `setRtcFakeEpoch`. Static refs are aligned 32-bit literals in the ROM, as above. Screenshots were not kept.
+
+| Symbol / field | Address | Runtime evidence | Static refs | Status |
+|---|---|---|---|---|
+| `EventObject.spriteId` | event object + 0x04 | 0 for the player, and `gSprites[0]` is the player's sprite (the rows below move with input) | (via `gEventObjects`) | **verified** |
+| `gSprites` | 0x202063C, stride 0x44 | `gSprites[0]`: `inUse` set, `callback` 0x805B3B9 (ROM), `oam` shape 0 / size 2 (**32×32**), `tileNum` 0, `paletteNum` 0, `centerToCornerVec` (−16, −16) | 1461 | **verified** |
+| `Sprite.anims` / `images` / `animNum` / `animCmdIndex` | +0x08 / +0x0C / +0x2A / +0x2B | `anims` 0x83A3470 and `images` 0x8EC0FF0 point into ROM. `anims[animNum][animCmdIndex]` is an `AnimFrameCmd`: `imageValue` = low 16 bits, `hFlip` = bit 22. Facing east gave frame 2 with `hFlip` 1, facing west frame 2 with `hFlip` 0. | — | **verified** |
+| Frame tiles = `images[imageValue]` (`{u32 data, u16 size}`, 8-byte stride) | ROM | Walking and running in all 4 directions and walking into a wall, sampled every frame: the 512 bytes at `data` (uncompressed 4bpp, 32×32) equal OBJ VRAM at `0x06010000 + tileNum*32`. When `imageValue` has just changed, VRAM still holds the previous frame for exactly 1 frame. Walking uses frames 0–11 (8 frames per step); running uses 12–17. | — | **verified** |
+| `Sprite.template` | +0x14 | 0x3007DB4, IWRAM stack: stale after `CreateSprite`, so **not usable** | — | not usable |
+| Object-event palette table | 0x8EB9E9C, 255 × `{u32 data, u16 tag, u16 pad}`, zero entry after | Tags 0x1100–0x11FE. Tag 0x1100 → 0x8EF66C8: 32 uncompressed bytes equal OBJ palette RAM slot 0 (`0x05000200`) at 09:00 and 13:00 | 3 | **verified** |
+| Object-event graphics info (layout) | `paletteTag` +0x02, `anims` +0x18, `images` +0x1C | 0x83A3BB0 (entry 0 of FireRed's pointer table 0x839FDB0) has the live sprite's `anims` and `images` and tag 0x1100. Eight more structs share those images with tags 0x1100 and 0x117B–0x1181 (looks that differ only by palette). | 0 refs to 0x839FDB0 as data: Unbound selects tables in code | **verified** (layout); the table route is **not used** |
+| Overworld palette tint | OBJ palette RAM | At 18:00, 21:00, 01:00 and 05:00 slot 0 no longer equals any ROM palette, so Unbound tints overworld sprites by time of day. A per-channel linear fit (`live = a·rom + b` over colours 1–15) of every table palette to the live slot picks tag 0x1100 every time: error 0–3.7 versus at least 392 for the next palette with different colours. | — | **verified** (one save, default look) |
+
+No RAM array maps OBJ palette slots to tags: neither IWRAM nor EWRAM has a 16-entry run of tags and 0xFFFF. ADR 0003 therefore resolves the palette by fitting colours, not by tag.
