@@ -10,6 +10,7 @@ import { candidate } from '../game/symbols';
 import { Lockstep } from './lockstep';
 import type { CoopMessage } from './messages';
 import { routeKeys } from './routing';
+import { readSlots } from './tag-battle';
 
 export type SessionPhase = 'waiting' | 'preparing' | 'battling' | 'ended' | 'desynced' | 'partner-lost';
 export type Role = 'host' | 'guest';
@@ -23,11 +24,16 @@ export interface SessionDeps {
 	now(): number;
 	/** SHA-1 of this tab's ROM; the partner must run the identical file. */
 	romSha1: string;
+	/** Runs after every lockstep frame on both tabs (identical memory, so identical writes). */
+	afterFrame?(): void;
 }
 
 export class CoopSession {
 	phase: SessionPhase = 'waiting';
 	error = '';
+	/** Frame where gBattleOutcome first became non-zero, and party slots 3..5 at that frame. */
+	endFrame = -1;
+	endSlots: Uint8Array[] = [];
 	#lockstep = new Lockstep(0);
 	#lastSent = -1;
 	#lastRemoteAt = 0;
@@ -105,7 +111,17 @@ export class CoopSession {
 		emu.setKeys(routeKeys(this.#routeState(), host, guest));
 		await emu.stepFrames(1);
 		this.#lockstep.advance();
+		this.deps.afterFrame?.();
 		const now = this.#lockstep.current;
+		if (emu.readBytes(candidate('gBattleOutcome').address, 1)[0] !== 0) {
+			// Slots 3..5 hold the guest's Pokémon only until the engine restores its backup.
+			this.endFrame = now;
+			this.endSlots = readSlots((a, n) => emu.readBytes(a, n), 3, 3);
+			this.phase = 'ended';
+			emu.setKeys(0);
+			if (this.role === 'host') this.deps.send({ t: 'end', frame: now, slots: this.endSlots.map((m) => Array.from(m)) });
+			return;
+		}
 		if (now % HASH_EVERY === 0) {
 			const sha1 = await hashMemory((a, n) => emu.readBytes(a, n));
 			this.#localHashes.set(now, sha1);

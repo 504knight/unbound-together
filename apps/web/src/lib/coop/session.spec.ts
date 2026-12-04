@@ -6,31 +6,44 @@ import { CoopSession, HASH_EVERY, PARTNER_TIMEOUT_MS } from './session';
 
 const ROM = 'b4776b82a4c7915d0fadeaa27e013523f99dfd94';
 
-function setup(role: 'host' | 'guest' = 'host') {
+function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity) {
 	const sent: CoopMessage[] = [];
 	const keys: number[] = [];
 	let steps = 0;
 	let clock = 0;
+	let hooks = 0;
 	const emu = {
-		readBytes: (_a: number, n: number) => new Uint8Array(n),
+		readBytes: (a: number, n: number) => {
+			const out = new Uint8Array(n);
+			if (a === 0x2023e8a && steps >= outcomeAfter) out[0] = 1; // gBattleOutcome: won
+			if (a >= 0x2024284 + 300 && a < 0x2024284 + 600) out.fill(7); // party slots 3..5
+			return out;
+		},
 		writeBytes: () => {},
 		setKeys: (m: number) => keys.push(m),
 		stepFrames: async () => {
 			steps++;
 		}
 	} as unknown as EmulatorDebug;
-	const session = new CoopSession(role, { emu, send: (m) => sent.push(m), now: () => clock, romSha1: ROM });
+	const session = new CoopSession(role, {
+		emu,
+		send: (m) => sent.push(m),
+		now: () => clock,
+		romSha1: ROM,
+		afterFrame: () => hooks++
+	});
 	return {
 		session,
 		sent,
 		keys,
 		steps: () => steps,
+		hooks: () => hooks,
 		advanceClock: (ms: number) => (clock += ms)
 	};
 }
 
 function ready(s: ReturnType<typeof setup>) {
-	s.session.receive({ t: 'hello', role: 'guest', romSha1: ROM });
+	s.session.receive({ t: 'hello', role: s.session.role === 'host' ? 'guest' : 'host', romSha1: ROM });
 	s.session.begin();
 }
 
@@ -86,5 +99,19 @@ describe('CoopSession', () => {
 		ready(s);
 		s.session.receive({ t: 'bye', reason: 'closed' });
 		expect(s.session.phase).toBe('partner-lost');
+	});
+
+	it('ends on the first frame gBattleOutcome is set, keeping the partner slots of that frame', async () => {
+		for (const role of ['host', 'guest'] as const) {
+			const s = setup(role, 3);
+			ready(s);
+			for (let i = 0; i < 10; i++) await s.session.tick(0);
+			expect(s.session.phase).toBe('ended');
+			expect(s.steps()).toBe(3);
+			expect(s.hooks()).toBe(3);
+			expect(s.session.endFrame).toBe(3);
+			expect(s.session.endSlots.map((m) => m[0])).toEqual([7, 7, 7]);
+			expect(s.sent.some((m) => m.t === 'end')).toBe(role === 'host');
+		}
 	});
 });
