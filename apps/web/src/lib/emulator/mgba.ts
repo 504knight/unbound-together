@@ -7,7 +7,12 @@ type Module = mGBAEmulator & { FS: typeof FS };
 const GAMES = '/data/games';
 const SAVES = '/data/saves';
 
-const saveNameFor = (romName: string) => `${SAVES}/${romName.replace(/\.[^.]+$/, '')}.sav`;
+const STATES = '/data/states';
+/** Slot reserved for our in-memory save-state transfers (users never see it). */
+const TRANSFER_SLOT = 9;
+
+const baseName = (romName: string) => romName.replace(/\.[^.]+$/, '');
+const saveNameFor = (romName: string) => `${SAVES}/${baseName(romName)}.sav`;
 
 /** Adapter over @unbound-together/mgba-wasm (packages/mgba-wasm). Requires a cross-origin-isolated page. */
 export class MgbaCore implements EmulatorCore, EmulatorDebug {
@@ -155,12 +160,42 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		this.mod.utSetRtcFakeEpoch(epochMs);
 	}
 
-	saveStateBytes(): Promise<Uint8Array> {
-		return Promise.reject(new Error('not implemented'));
+	async saveStateBytes(): Promise<Uint8Array> {
+		const path = this.transferStatePath();
+		return this.withCoreHalted(() => {
+			if (!this.mod.saveStateSlot(TRANSFER_SLOT)) throw new Error('Save state failed');
+			const bytes = this.mod.FS.readFile(path);
+			this.mod.FS.unlink(path);
+			return bytes;
+		});
 	}
 
-	loadStateBytes(_state: Uint8Array): Promise<void> {
-		return Promise.reject(new Error('not implemented'));
+	async loadStateBytes(state: Uint8Array): Promise<void> {
+		const path = this.transferStatePath();
+		this.withCoreHalted(() => {
+			this.mod.FS.writeFile(path, state);
+			try {
+				if (!this.mod.loadStateSlot(TRANSFER_SLOT)) throw new Error('Load state failed');
+			} finally {
+				this.mod.FS.unlink(path);
+			}
+		});
+	}
+
+	private transferStatePath(): string {
+		if (!this.romName) throw new Error('No game is running');
+		return `${STATES}/${baseName(this.romName)}.ss${TRANSFER_SLOT}`;
+	}
+
+	/** Upstream state slots touch the core from this thread, so the core must not be running. */
+	private withCoreHalted<T>(fn: () => T): T {
+		if (this.stepped) return fn();
+		this.mod.pauseGame();
+		try {
+			return fn();
+		} finally {
+			this.mod.resumeGame();
+		}
 	}
 
 	private handleSaveWritten(): void {

@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 /**
  * Dev-only convenience: serves the developer's own local files (UT_ROM_PATH at
- * /__dev/rom, UT_SAVE_PATH at /__dev/save) so automated browser checks can run
+ * /__dev/rom, UT_SAVE_PATH at /__dev/save, UT_FIXTURE_DIR/<name>.state at
+ * /__dev/fixture/<name>.state) so automated browser checks can run
  * without a file picker. `apply: 'serve'` keeps it out of builds; loopback only.
  */
 function devFiles(): Plugin {
@@ -14,6 +15,23 @@ function devFiles(): Plugin {
 		name: 'ut-dev-files',
 		apply: 'serve',
 		configureServer(server) {
+			// Save-state fixtures from UT_FIXTURE_DIR (outside the repo): /__dev/fixture/<name>.state
+			server.middlewares.use('/__dev/fixture', (req, res) => {
+				const dir = process.env.UT_FIXTURE_DIR;
+				const name = (req.url ?? '').replace(/^\//, '').split('?')[0];
+				const ip = req.socket.remoteAddress ?? '';
+				if (
+					!dir ||
+					!/^[a-z0-9-]+\.state$/.test(name) ||
+					!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) ||
+					!existsSync(`${dir}/${name}`)
+				) {
+					res.statusCode = 404;
+					return res.end();
+				}
+				res.setHeader('Content-Type', 'application/octet-stream');
+				res.end(readFileSync(`${dir}/${name}`));
+			});
 			for (const [route, envVar] of Object.entries(routes)) {
 				server.middlewares.use(route, (req, res) => {
 					const path = process.env[envVar];
