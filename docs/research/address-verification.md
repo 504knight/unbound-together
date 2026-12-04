@@ -76,3 +76,14 @@ Same ROM and method as above. The runtime evidence comes from `trainer-battle.st
 | `SetControllerToPlayer` (code) | 0x0802E315 | In bank 0 on the battle-setup frame | 8 | **verified** |
 | `PlayerBufferRunCommand` (code) | 0x0802E3B5 | Bank 0 idles in it; writing it to bank 2 gives the human the partner's menus | 2 | **verified** |
 | `gBattleOutcome` | 0x2023E8A | 0 during battle, 1 when the player won (3 co-op battles) | 61 | **verified** (supersedes the row above) |
+
+## Overworld symbols (Phase 2B Task 5, 2026-12-04)
+
+Probe *Run checks* in Chrome on `overworld.state`, stepped mode, 26/26 checks passed. Static refs come from `findLiteralRefs` as above.
+
+| Symbol / field | Address | Runtime evidence | Static refs | Status |
+|---|---|---|---|---|
+| `gSaveBlock1->location` | ptr + 0x04 (`mapGroup`), + 0x05 (`mapNum`) | Map 3.67 in `overworld.state`, unchanged after a 3-tile walk | (via `gSaveBlock1`, 560) | **verified** (stable on one map; a warp not yet observed) |
+| `gPlayerAvatar` | 0x2037078 (`flags` +0x00, `eventObjectId` +0x05) | `flags` = 0x1 (on foot); `eventObjectId` leads to the player's event object (the next row moves with input) | 287 | **verified** (fields +0x00, +0x05) |
+| `gEventObjects` | 0x2036E38, stride 0x24 | Player's `currentCoords` (+0x10, s16 x, y) went (16, 17) → (19, 17) holding Right 20 frames then releasing 20; `facingDirection` (+0x18 low nibble) after 2-frame taps: Down 1, Up 2, Left 3, Right 4, matching CFRU's `DIR_*` enum | 432 | **verified** (fields +0x10, +0x18) |
+| `gSpriteCoordOffsetX` / `Y` | 0x2021BC8 / 0x2021BCA | Not checked | 21 / 24 | unverified (not used by Plan B; the overlay anchors on the fixed player sprite) |

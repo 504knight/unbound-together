@@ -3,6 +3,7 @@
  * code runs against the live emulator and against fake buses in tests.
  */
 import type { MainState } from './main-struct';
+import type { PlayerState } from './player-state';
 import { decodePartyMon, PARTY_MON_SIZE } from './pokemon';
 import { BATTLE_MON_SIZE, candidate, codeAnchor } from './symbols';
 
@@ -136,4 +137,27 @@ export function checkBattleMons(read: Read, fixture: string): CheckResult[] {
 		});
 	}
 	return results;
+}
+
+/** FireRed DIR_EAST (CFRU include/global.fieldmap.h enum: SOUTH 1, NORTH 2, WEST 3, EAST 4). */
+export const DIR_EAST = 4;
+
+/** Holding Right on open ground moves the player east on the same map and turns it east. */
+export function checkPlayerStep(before: PlayerState | null, after: PlayerState | null, fixture: string): CheckResult {
+	const pass =
+		before !== null &&
+		after !== null &&
+		after.x >= before.x + 1 &&
+		after.y === before.y &&
+		after.mapGroup === before.mapGroup &&
+		after.mapNum === before.mapNum &&
+		after.facing === DIR_EAST;
+	const show = (p: PlayerState | null) => (p ? `map ${p.mapGroup}.${p.mapNum} (${p.x}, ${p.y}) facing ${p.facing}` : 'null');
+	return {
+		symbol: 'gEventObjects',
+		check: 'holding Right moves the player ≥1 tile east and faces it east',
+		fixture,
+		observed: `${show(before)} → ${show(after)}`,
+		pass
+	};
 }

@@ -12,11 +12,13 @@
 		checkHeldKeys,
 		checkMainCounter,
 		checkParty,
+		checkPlayerStep,
 		checkSaveBlockPointers,
 		type CheckResult,
 		type Read
 	} from '#lib/game/checks.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
+	import { readPlayerState } from '#lib/game/player-state.ts';
 	import { hashMemory, maskAt, type InputEvent } from '#lib/game/replay.ts';
 	import { candidate } from '#lib/game/symbols.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
@@ -95,6 +97,7 @@
 			await core.stepFrames(2);
 			out.push(checkHeldKeys(gMain(), mask, 'overworld'));
 			core.setKeys(0);
+			out.push(...(await playerChecks(read)));
 
 			status = 'Checking trainer-battle.state…';
 			await core.loadStateBytes(await fetchFixture('trainer-battle.state'));
@@ -111,6 +114,38 @@
 			core.setStepped(false);
 			results = out;
 		}
+	}
+
+	/** Facing codes per direction (2-frame taps turn without walking), then a walk east. */
+	async function playerChecks(read: Read): Promise<CheckResult[]> {
+		const overworld = await fetchFixture('overworld.state');
+		const hold = async (keys: Parameters<typeof keysToMask>[0], frames: number) => {
+			core.setKeys(keysToMask(keys));
+			await core.stepFrames(frames);
+			core.setKeys(0);
+			await core.stepFrames(20);
+		};
+		const codes: string[] = [];
+		for (const dir of ['Down', 'Up', 'Left', 'Right'] as const) {
+			await core.loadStateBytes(overworld);
+			await hold([dir], 2);
+			const p = readPlayerState(read);
+			codes.push(`${dir}=${p?.facing ?? 'null'}`);
+		}
+		await core.loadStateBytes(overworld);
+		const before = readPlayerState(read);
+		await hold(['Right'], 20);
+		const after = readPlayerState(read);
+		return [
+			{
+				symbol: 'gEventObjects',
+				check: 'facing codes are Down 1, Up 2, Left 3, Right 4; flags on foot recorded',
+				fixture: 'overworld',
+				observed: `${codes.join(' ')}; flags ${before ? `0x${before.movement.toString(16)}` : 'null'}`,
+				pass: codes.join(' ') === 'Down=1 Up=2 Left=3 Right=4'
+			},
+			checkPlayerStep(before, after, 'overworld')
+		];
 	}
 
 	async function replayOnce(state: Uint8Array): Promise<string> {
