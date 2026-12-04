@@ -52,6 +52,51 @@ Fixtures (owner-made, not committed):
   - `HandleChooseActionAfterDma3` 0x8032B95 (matches `BPRE.ld`)
 - **Routing signal:** `gBattleExecBuffer` (one pending bit per battler) is 0x1 or 0x9 while bank 0 chooses, 0x4 while bank 2 chooses, and 0x7 during shared animations. The rule: guest keys iff bit 2 is set and bit 0 is clear.
 
-## Open for later tasks
-- Does the host's own slot 3–5 survive when the host has 4–6 Pokémon? The fixture host has 2.
-- Bag ("Cube") and Pokémon (party menu) chosen from bank 2 would use the host's bag and party screen.
+## E4: two-window lockstep — **pass (3/3 battles, 0 desyncs)**
+
+Setup:
+- `/dev/coop?role=host` in the main Chrome window and `?role=guest` in a popup, linked by `BroadcastChannel`.
+- Popups, not tabs: Chrome pauses `requestAnimationFrame` in background tabs.
+- The host sets up the tag battle locally (E1–E3), saves state on the first frame bank 2 is handed over, loads it itself, and sends it.
+- Both windows set the clock after loading, then step one lockstep frame per animation frame with a 4-frame input delay. A memory hash is compared every 60 frames.
+
+| Battle | Input | Frames | Checkpoints matched | Desyncs | Speed | Worst wait for partner |
+|---|---|---|---|---|---|---|
+| 1 | scripted (A every 0.5 s; the owner picked the switch-in after Gible fainted) | 5,962 | 99 | 0 | 60 fps | 0 ms |
+| 2 | scripted, same as 1 | 4,972 | 82 | 0 | 60 fps | 0 ms |
+| 3 | owner played both windows by keyboard, including menus | 88,021 | 1,467 | 0 | 24 fps average | 0 ms (host) |
+
+- Both windows run on one machine, so "worst wait" measures pacing, not network latency.
+- Battle 3's lower average speed is **not diagnosed**: the host never waited for the guest. The likely cause is Chrome throttling a covered or unfocused window. Plan B, with two devices, will measure it properly.
+- Scripted battles from the same start state are near replays, which is itself evidence of determinism.
+
+**Lab defects found and fixed while running E4:**
+- The scripted player only pressed A, so it re-selected fainted Gible. It now idles outside the battle loop.
+- A stale popup's `bye` ended a new battle. Each window now pins its partner by id at the first hello.
+
+**Owner observations (battle 3):**
+- **The guest is idle while the host chooses.** The engine collects choices one battler at a time (bank 0, then bank 2), and the keys follow. A "Your turn / Waiting for host…" banner, from the same rule as routing, is now in the lab.
+- **Pokémon (party menu) from bank 2 opened nothing.** The synthetic guest has one Pokémon, so most likely there is nobody to switch to. **Untested** with a 2–3 Pokémon guest.
+- **Cube (bag) from bank 2 opened a bag with 4 Poké Balls: the host's.** The battle runs entirely in the host's memory; only the guest's party structs are injected.
+
+## E5: results and write-back — **pass**
+
+- **End detection.** `gBattleOutcome` became 1 (won) in all three battles: runtime evidence for 0x2023E8A. The session reads slots 3–5 on that frame, before the engine's restore wipes them.
+- **Extraction.** Host and guest extracted **byte-identical** slots 3–5 at the same end frame in all three battles.
+- **Write-back.** The guest reloads its own stashed state and merges the post-battle structs into its own party by personality + OT ID, then reads them back.
+  - Battles 2 and 3: written and read back. Battle 2 shows the guest's Snorunt at HP 31 → 28.
+  - Battle 1 was correctly **refused**. The synthetic party's leftover junk slots share personality and OT ID 0:0, and write-back refused the ambiguous party.
+  - Fix: ambiguity now only blocks a Pokémon that actually matches it (test added).
+- **Host party.** After every battle, back in the overworld: `gPlayerPartyCount` 2 and **no guest personality anywhere in slots 0–5**.
+- **EXP: guest Pokémon gain none.** Snorunt stayed at Lv10 with 1000 EXP across battles 2 and 3. 1000 is exactly the medium-fast total for level 10, which also confirms the plain-CFRU EXP offset +0x24. This matches CFRU `exp.c`, which loops over slots 0–2 only under `INGAME_PARTNER`.
+- **Partner identity.** The partner shows as "Rival B" with a red-haired back sprite: whatever `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` hold in the host's save.
+- **Not observed:** a guest level-up or move-learn prompt, which can't happen without EXP.
+
+## E6 (stretch): one-Pokémon trainers — **source evidence only**
+
+CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when the enemy has at most one usable Pokémon and the battle is not a raid or link battle ("Error prevention"). Our conversion happens before that point, so such a battle should fall back to a single battle. **Unconfirmed at runtime**: there was no `one-mon-trainer.state` fixture.
+
+## Still open
+- **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
+- **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
+- **Bag policy.** Items used by the guest come from the host's bag.

@@ -8,6 +8,7 @@
 	import { parseMessage, type CoopMessage } from '#lib/coop/messages.ts';
 	import { CoopSession, type Role } from '#lib/coop/session.ts';
 	import { writeBack } from '#lib/coop/write-back.ts';
+	import { routeKeys } from '#lib/coop/routing.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import { diffSnapshots, readBattleSnapshot, type BattleSnapshot } from '#lib/game/battle-state.ts';
@@ -225,6 +226,10 @@
 	let guestSent: Uint8Array[] = [];
 	const stats = $state({ frames: 0, worstWaitMs: 0, startedAt: 0, endedAt: 0, hashes: 0 });
 	let result = $state('');
+	/** Whose keys drive the game right now (same rule as the session's key routing). */
+	let turn = $state<Role>('host');
+	/** Mirror of session.phase: Svelte does not track fields of class instances. */
+	let phase = $state('');
 
 	// Every window has an id; each side locks onto the first partner that says hello and
 	// ignores other windows (a stale page's 'bye' must not end a new battle).
@@ -344,6 +349,7 @@
 	let ticking = false;
 	async function loop() {
 		if (!session) return;
+		phase = session.phase;
 		if (session.phase === 'battling' && !ticking) {
 			ticking = true;
 			const before = session.frame;
@@ -355,6 +361,8 @@
 				stats.worstWaitMs = Math.max(stats.worstWaitMs, now - waitStart);
 			} else waitStart = 0;
 			stats.frames = session.frame;
+			const eb = core.readBytes(candidate('gBattleExecBuffer').address, 4);
+			turn = routeKeys({ execBuffer: new DataView(eb.buffer).getUint32(0, true) }, 0, 1) === 1 ? 'guest' : 'host';
 			stats.hashes = session.hashesMatched;
 			ticking = false;
 		}
@@ -472,6 +480,11 @@
 				<button onclick={startTwoTab} disabled={!!session}>Start {role}</button>
 				{#if role === 'host'}<button onclick={openGuest}>Open guest window</button>{/if}
 			</div>
+			{#if phase === 'battling'}
+				<p class="turn" class:mine={turn === role}>
+					{turn === role ? 'Your turn' : `Waiting for ${turn}…`}
+				</p>
+			{/if}
 			<p>Frames {stats.frames} · checkpoints matched {stats.hashes} · worst wait {Math.round(stats.worstWaitMs)} ms</p>
 			{#if result}<pre>{result}</pre>{/if}
 		{/if}
@@ -499,6 +512,16 @@
 		height: 320px;
 		image-rendering: pixelated;
 		background: #000;
+	}
+	.turn {
+		margin: 0;
+		padding: 6px 10px;
+		border-radius: 6px;
+		background: #3a3550;
+		font-weight: 600;
+	}
+	.turn.mine {
+		background: #2f6b3f;
 	}
 	.row {
 		display: flex;

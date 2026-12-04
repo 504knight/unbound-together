@@ -47,6 +47,22 @@ Items 1–2 done. Evidence is in [`docs/research/address-verification.md`](../re
   - Set the clock after loading a state, because states restore their own clock mode.
   - The fork's `timestepSync` catch-up loop is off while stepped. Normal play keeps it.
 
+### Plan C outcome (2026-12-04): **Go**, memory writes only. Next: Plan B (rooms)
+
+Items 5–6 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); evidence is in [`docs/research/battle-spike.md`](../research/battle-spike.md).
+
+- **Tag battle from a normal trainer battle:** OR `DOUBLE | INGAME_PARTNER` into `gBattleTypeFlags` at trainer setup.
+- **Guest Pokémon:** inject into party slots 3–5 on the first battle-loop frame.
+- **Human control of bank 2:** a sticky swap of bank 2's controller to the player controller.
+- **Lockstep:** 3 full battles across two windows with 0 desyncs (1,648 matched checkpoints). Extraction was identical on both sides, write-back went to the guest's own party, and the host's party stayed clean.
+- **Newly verified symbols:** `gBattleOutcome`, `gBattleExecBuffer`, `gBattleMons`, `gBattlersCount`, `gBattlerPartyIndexes`, `gBattlerControllerFuncs`, `BattleMainCB2`, `SetControllerToPlayer`, `PlayerBufferRunCommand`.
+- **Carried into Phase 4:**
+  - Guest Pokémon get no EXP.
+  - "Cube" from bank 2 uses the host's bag.
+  - The partner's name and sprite come from the host's `VAR_PARTNER`.
+  - The guest waits while the host chooses: ship a turn banner now, consider parallel choosing later.
+- **Carried into Plan B:** test the lockstep over a real network. The manual battle averaged 24 fps on one machine, cause undiagnosed.
+
 ## Phase 3: Saves + shared campaign (≈2–3 weeks)
 
 Postgres schema, campaign event log, idempotent events, acks, catch-up sync, recipe engine with safe-point application, gym recipes (8 badges) derived and tested from save fixtures. Tests: duplicate events, version ordering, offline catch-up.
