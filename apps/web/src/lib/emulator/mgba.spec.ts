@@ -88,3 +88,16 @@ describe('MgbaCore.stepFrames', () => {
 		await expect(core.stepFrames(1, 20)).rejects.toThrow(/timed out/);
 	});
 });
+
+describe('MgbaCore.start', () => {
+	it('attaches the save callback after the game loads (the core drops it before)', () => {
+		const calls: string[] = [];
+		const core = coreWith({
+			...fakeModule(),
+			loadGame: () => (calls.push('loadGame'), true),
+			addCoreCallbacks: () => void calls.push('addCoreCallbacks')
+		} as never);
+		core.start('unbound.gba');
+		expect(calls).toEqual(['loadGame', 'addCoreCallbacks']);
+	});
+});

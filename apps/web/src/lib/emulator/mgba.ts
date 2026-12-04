@@ -45,9 +45,6 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 			restoreAutoSaveStateOnLoad: false,
 			rewindEnable: false
 		});
-		this.m.addCoreCallbacks({
-			saveDataUpdatedCallback: () => this.handleSaveWritten()
-		});
 	}
 
 	hasRom(name: string): boolean {
@@ -66,6 +63,8 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		if (this.stepped) this.mod.utSetStepped(false);
 		this.stepped = false;
 		if (!this.mod.loadGame(`${GAMES}/${name}`)) throw new Error(`Failed to load ${name}`);
+		// The core attaches callbacks only to a loaded game: registered before, they are dropped.
+		this.mod.addCoreCallbacks({ saveDataUpdatedCallback: () => this.handleSaveWritten() });
 	}
 
 	pause(): void {
@@ -152,7 +151,8 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	setKeys(mask: number): void {
-		if (!Number.isInteger(mask) || mask < 0 || mask > 0x3ff) throw new Error(`Invalid key mask: ${mask}`);
+		if (!Number.isInteger(mask) || mask < 0 || mask > 0x3ff)
+			throw new Error(`Invalid key mask: ${mask}`);
 		this.mod.utSetKeys(mask);
 	}
 
