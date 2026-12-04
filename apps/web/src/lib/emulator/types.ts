@@ -54,6 +54,8 @@ export interface EmulatorDebug {
 	/** Sets the exact held-key mask (bit i = GBA_BUTTONS[i]) until changed. */
 	setKeys(mask: number): void;
 	/** Makes the cartridge clock advance with emulated frames from `epochMs`, not wall time. */
+	/** Clock starts at `epochMs` and advances with emulated frames. Loading a state restores
+	 * the state's own clock mode, so call this after `loadStateBytes`. */
 	setRtcFakeEpoch(epochMs: number): void;
 	saveStateBytes(): Promise<Uint8Array>;
 	loadStateBytes(state: Uint8Array): Promise<void>;

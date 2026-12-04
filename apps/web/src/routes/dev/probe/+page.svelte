@@ -15,6 +15,7 @@
 		type Read
 	} from '#lib/game/checks.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
+	import { hashMemory, maskAt, type InputEvent } from '#lib/game/replay.ts';
 	import { candidate } from '#lib/game/symbols.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 
@@ -27,6 +28,16 @@
 	let fixtureName = $state('overworld.state');
 	let running = $state(false);
 	let results: CheckResult[] = $state([]);
+	let replayHashes: string[] = $state([]);
+
+	const REPLAY_FRAMES = 600;
+	/** From the move menu: A selects FIGHT at frame 30, then the first move at 90. */
+	const REPLAY_SCRIPT: InputEvent[] = [
+		{ frame: 30, mask: keysToMask(['A']) },
+		{ frame: 31, mask: 0 },
+		{ frame: 90, mask: keysToMask(['A']) },
+		{ frame: 91, mask: 0 }
+	];
 
 	onMount(async () => {
 		if (!enabled || !canvas) return;
@@ -98,6 +109,37 @@
 		}
 	}
 
+	async function replayOnce(state: Uint8Array): Promise<string> {
+		core.setStepped(true);
+		await core.loadStateBytes(state);
+		// A save state carries its own clock mode, so the fake epoch goes on after loading.
+		core.setRtcFakeEpoch(Date.UTC(2026, 0, 1));
+		for (let f = 0; f < REPLAY_FRAMES; f++) {
+			core.setKeys(maskAt(REPLAY_SCRIPT, f));
+			await core.stepFrames(1);
+		}
+		return hashMemory((address, length) => core.readBytes(address, length));
+	}
+
+	/** Same state + same inputs + same clock must give the same memory, run after run. */
+	async function runReplay() {
+		replayHashes = [];
+		try {
+			const state = await fetchFixture('trainer-battle.state');
+			for (let run = 1; run <= 2; run++) {
+				status = `Replay run ${run}/2…`;
+				replayHashes = [...replayHashes, await replayOnce(state)];
+			}
+			const same = replayHashes[0] === replayHashes[1];
+			status = same ? 'Replay deterministic: both runs match' : 'Replay MISMATCH between runs';
+		} catch (e) {
+			status = `Replay stopped: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			core.setKeys(0);
+			core.setStepped(false);
+		}
+	}
+
 	function copyResults() {
 		void navigator.clipboard.writeText(JSON.stringify(results, null, 2));
 		status = 'Results copied as JSON';
@@ -136,7 +178,11 @@
 			<button onclick={exportState} disabled={!running}>Export state</button>
 			<button onclick={runChecks} disabled={!running}>Run checks</button>
 			<button onclick={copyResults} disabled={results.length === 0}>Copy JSON</button>
+			<button onclick={runReplay} disabled={!running}>Run replay</button>
 		</div>
+		{#if replayHashes.length}
+			<p>Replay SHA-1 (EWRAM+IWRAM after {REPLAY_FRAMES} frames): <code>{replayHashes.join(' · ')}</code></p>
+		{/if}
 		{#if results.length}
 			<table>
 				<thead>
