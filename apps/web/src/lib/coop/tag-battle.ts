@@ -47,8 +47,16 @@ export function injectGuestMons(write: Write, mons: readonly Uint8Array[]): void
 }
 
 /**
+ * Idle pointer of Unbound's AI partner controller (PlayerPartnerBufferRunCommand), observed
+ * in gBattlerControllerFuncs[2] during the solo tag experiment. Not in CFRU's BPRE.ld.
+ */
+export const UNBOUND_PARTNER_IDLE = 0x089fb8ed;
+
+/**
  * Swaps bank 2 from the AI partner controller to the player controller, but only while
- * it sits idle in the partner controller with no command pending.
+ * it sits idle in the partner controller with no command pending. Call it every battle
+ * frame: the game puts bank 2 back on the partner controller after many commands
+ * (28 times in a 3-turn battle), always while idle, so re-applying keeps the AI out.
  */
 export function giveBank2ToHuman(s: BattleSnapshot, write: Write, partnerIdle: number): boolean {
 	if (s.controllers[2] !== partnerIdle || (s.execBuffer & BANK2_EXEC_BIT) !== 0) return false;

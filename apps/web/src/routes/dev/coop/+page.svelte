@@ -6,11 +6,22 @@
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import { diffSnapshots, readBattleSnapshot, type BattleSnapshot } from '#lib/game/battle-state.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
+	import {
+		armTagConversion,
+		checkGuestFighting,
+		giveBank2ToHuman,
+		injectGuestMons,
+		tryConvertToTag
+	} from '#lib/coop/tag-battle.ts';
 
 	const ROM_NAME = 'unbound.gba';
 	const EPOCH = Date.UTC(2026, 0, 1);
 	const enabled = import.meta.env.DEV;
-	const role = enabled ? (new URLSearchParams(location.search).get('role') ?? 'trace') : '';
+	const params = enabled ? new URLSearchParams(location.search) : new URLSearchParams();
+	const role = params.get('role') ?? 'trace';
+	/** Optional direction to walk first (one tile), for trainers who spot the player. */
+	const walk = params.get('walk');
 
 	let canvas = $state<HTMLCanvasElement>();
 	const core = new MgbaCore();
@@ -59,11 +70,18 @@
 	const read = (address: number, length: number) => core.readBytes(address, length);
 
 	/**
-	 * Trace: from host-trainer.state, press A to talk, keep pressing A once a second
-	 * until the battle loop runs, then record 600 more frames without input.
+	 * Trace: from host-trainer.state, press A to talk (or with ?walk=<dir> walk one tile into
+	 * the trainer's sight), keep pressing A once a second until the battle loop runs, then
+	 * record 600 more frames without input.
 	 */
-	async function runTrace() {
+	function approachKeys(f: number): number {
 		const A = keysToMask(['A']);
+		const dir = ({ up: 'Up', down: 'Down', left: 'Left', right: 'Right' } as const)[walk ?? ''];
+		if (dir) return f <= 24 ? keysToMask([dir]) : f % 60 === 0 ? A : 0;
+		return f <= 2 || f % 60 === 0 ? A : 0;
+	}
+
+	async function runTrace() {
 		const out: BattleSnapshot[] = [];
 		try {
 			await bootStepped();
@@ -74,7 +92,7 @@
 			let loopFrame = -1;
 			for (let f = 1; f <= 3000; f++) {
 				const inLoop = loopFrame >= 0;
-				core.setKeys(!inLoop && (f <= 2 || f % 60 === 0) ? A : 0);
+				core.setKeys(inLoop ? 0 : approachKeys(f));
 				await core.stepFrames(1);
 				const s = readBattleSnapshot(read, f);
 				if (diffSnapshots(prev, s).length) out.push(s);
@@ -89,6 +107,93 @@
 		} finally {
 			core.setKeys(0);
 			trace = out;
+		}
+	}
+
+	/**
+	 * Synthetic guest: the enemy party captured in trainer-battle.state (distinct personality
+	 * values and species), or slots 0-2 of guest.state if the owner provides one.
+	 */
+	async function guestMons(): Promise<Uint8Array[]> {
+		let partyAddress = candidate('gPlayerParty').address;
+		let state: Uint8Array;
+		try {
+			state = await fixture('guest.state');
+		} catch {
+			state = await fixture('trainer-battle.state');
+			partyAddress = candidate('gEnemyParty').address;
+		}
+		await loadState(state);
+		const mons: Uint8Array[] = [];
+		for (let i = 0; i < 3; i++) {
+			const m = core.readBytes(partyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE);
+			if (decodePartyMon(m)) mons.push(m);
+		}
+		return mons;
+	}
+
+	/**
+	 * Solo tag experiment (E1-E3): the host tab converts the battle, injects the guest's
+	 * Pokémon and (with ?handover=<partner idle pointer>) gives bank 2 to the player
+	 * controller. After setup, __utSoloStep(mask, frames) drives it from devtools.
+	 */
+	const solo = {
+		mons: [] as Uint8Array[],
+		guestLead: 0,
+		frame: 0,
+		loopFrame: -1,
+		handedOver: false,
+		lastParty: '',
+		log: [] as string[]
+	};
+	const handover = params.get('handover');
+
+	async function soloStep(mask: number, frames = 1): Promise<BattleSnapshot> {
+		let s = readBattleSnapshot(read, solo.frame);
+		for (let i = 0; i < frames; i++) {
+			core.setKeys(mask);
+			await core.stepFrames(1);
+			solo.frame++;
+			s = readBattleSnapshot(read, solo.frame);
+			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
+			const party = `${s.partySpecies.join(',')} n${core.readBytes(candidate('gPlayerPartyCount').address, 1)[0]} cb2 ${s.callback2.toString(16)}`;
+			if (party !== solo.lastParty) solo.log.push(`f${solo.frame}: party ${(solo.lastParty = party)}`);
+			if (tryConvertToTag(s, write)) solo.log.push(`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)}`);
+			const inLoop = s.callback2 === codeAnchor('BattleMainCB2');
+			// Inject on the first battle-loop frame: after the engine has built and compacted the
+			// party (and backed up slots 3-5), before it loads gBattleMons (trace: ~11 frames later).
+			if (inLoop && solo.loopFrame < 0) {
+				solo.loopFrame = solo.frame;
+				solo.log.push(`f${solo.frame}: battle loop; party ${s.partySpecies.join(',')}`);
+				if ((s.battleTypeFlags & 0x400001) === 0x400001) injectGuestMons(write, solo.mons);
+			}
+			if (inLoop && handover && giveBank2ToHuman(s, write, Number(handover))) {
+				solo.handedOver = true;
+				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
+			}
+			s = readBattleSnapshot(read, solo.frame);
+		}
+		core.setKeys(0);
+		return s;
+	}
+
+	async function runSoloTag() {
+		try {
+			await bootStepped();
+			solo.mons = await guestMons();
+			const lead = solo.mons[0];
+			solo.guestLead = lead[0x20] | (lead[0x21] << 8);
+			await loadState(await fixture('host-trainer.state'));
+			armTagConversion((a, d) => core.writeBytes(a, d));
+			Object.assign(globalThis, {
+				__utSoloStep: soloStep,
+				__utSolo: () => ({ ...solo, mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16)) }),
+				__utGuestCheck: () => checkGuestFighting(readBattleSnapshot(read, solo.frame), solo.guestLead)
+			});
+			for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
+			status = solo.loopFrame < 0 ? 'Battle loop never reached' : `Solo tag ready at frame ${solo.frame}`;
+		} catch (e) {
+			status = `Solo tag stopped: ${e instanceof Error ? e.message : String(e)}`;
 		}
 	}
 
@@ -111,6 +216,9 @@
 				<button onclick={runTrace}>Run trace</button>
 				<button onclick={downloadTrace} disabled={trace.length === 0}>Download trace ({trace.length})</button>
 			</div>
+		{/if}
+		{#if role === 'solo-tag'}
+			<div class="row"><button onclick={runSoloTag}>Run solo tag</button></div>
 		{/if}
 	</main>
 {:else}

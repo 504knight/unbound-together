@@ -5,9 +5,8 @@
  * compare; any mismatch, a silent partner or a partner's `bye` stops the session.
  */
 import type { EmulatorDebug } from '../emulator/types';
-import { decodeMain } from '../game/main-struct';
 import { hashMemory } from '../game/replay';
-import { candidate, codeAnchor } from '../game/symbols';
+import { candidate } from '../game/symbols';
 import { Lockstep } from './lockstep';
 import type { CoopMessage } from './messages';
 import { routeKeys } from './routing';
@@ -116,11 +115,8 @@ export class CoopSession {
 	}
 
 	#routeState() {
-		const read = (a: number, n: number) => this.deps.emu.readBytes(a, n);
-		return {
-			inBattleLoop: decodeMain(read(candidate('gMain').address, 0x2a)).callback2 === codeAnchor('BattleMainCB2'),
-			activeBattler: read(candidate('gActiveBattler').address, 1)[0]
-		};
+		const b = this.deps.emu.readBytes(candidate('gBattleExecBuffer').address, 4);
+		return { execBuffer: new DataView(b.buffer, b.byteOffset, 4).getUint32(0, true) };
 	}
 
 	#compare(frame: number): void {
