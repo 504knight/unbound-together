@@ -2,8 +2,10 @@
  * The browser's one WebSocket to the server (docs/protocol/v1.md). It says Hello, keeps
  * the session alive with pings, and after a drop reconnects with backoff and resumes the
  * session, so the server replays what was missed. If the server no longer knows the
- * session (grace expired or server restarted) the state becomes `room-lost` and the
- * player continues solo.
+ * session (grace expired or server restarted), a player with a stored identity (ut-user)
+ * says Hello again and the server puts them back in their room; without one the state
+ * becomes `room-lost` and the player continues solo. A takeover (the game opened in
+ * another tab or device) always ends in `room-lost`, so two tabs never fight.
  */
 import { create } from '@bufbuild/protobuf';
 import { decode, encode, PROTOCOL_MAJOR, type Envelope } from './codec';
@@ -18,7 +20,7 @@ export interface SocketLike {
 	close(): void;
 	onopen: (() => void) | null;
 	onmessage: ((ev: { data: ArrayBuffer | Uint8Array }) => void) | null;
-	onclose: (() => void) | null;
+	onclose: ((ev?: { code?: number }) => void) | null;
 }
 
 export interface NetClientDeps {
@@ -36,6 +38,8 @@ export const DEAD_AFTER_MS = 25_000;
 export const PROBE_MS = 5_000;
 /** The server keeps a dropped session this long (session.ResumeGrace); after it, resuming is pointless. */
 export const RESUME_GRACE_MS = 120_000;
+/** The server's close code for "Opened elsewhere" (a newer session of the same player). */
+const CLOSE_OPENED_ELSEWHERE = 1008;
 const STORAGE_KEY = 'ut-net';
 /** The player's persistent identity: kept across reloads and sessions (docs/protocol/v1.md). */
 export const USER_TOKEN_KEY = 'ut-user';
@@ -161,8 +165,12 @@ export class NetClient {
 			const env = decode(ev.data instanceof Uint8Array ? ev.data : new Uint8Array(ev.data));
 			if (env) this.#receive(env);
 		};
-		socket.onclose = () => {
-			if (socket === this.#socket) this.#lost();
+		socket.onclose = (ev) => {
+			if (socket !== this.#socket) return;
+			if (this.#state === 'online' && ev?.code === CLOSE_OPENED_ELSEWHERE) {
+				this.#socket = null;
+				this.#stop('room-lost');
+			} else this.#lost();
 		};
 	}
 
@@ -176,8 +184,11 @@ export class NetClient {
 		if (this.#state === 'room-lost' || this.#state === 'closed') return;
 		if (this.#state !== 'reconnecting') this.#droppedAt = this.deps.now();
 		else if (this.deps.now() - this.#droppedAt > RESUME_GRACE_MS) {
-			this.#stop('room-lost');
-			return;
+			if (!this.#hasIdentity()) {
+				this.#stop('room-lost');
+				return;
+			}
+			this.#resumeToken = ''; // the session is gone server-side; start a new one
 		}
 		this.#setState('reconnecting');
 		const delay = RECONNECT_MS[Math.min(this.#attempt, RECONNECT_MS.length - 1)];
@@ -211,7 +222,9 @@ export class NetClient {
 					this.#state === 'reconnecting' &&
 					(p.value.code === ErrorCode.RESUME_EXPIRED || p.value.code === ErrorCode.UNAUTHENTICATED)
 				) {
-					this.#stop('room-lost');
+					if (this.#hasIdentity())
+						this.#resumeToken = ''; // next attempt says Hello
+					else this.#stop('room-lost');
 				}
 				break;
 		}
@@ -243,6 +256,10 @@ export class NetClient {
 			});
 			this.#schedulePing();
 		}, PING_EVERY_MS);
+	}
+
+	#hasIdentity(): boolean {
+		return !!this.deps.storage.getItem(USER_TOKEN_KEY);
 	}
 
 	#stop(state: 'room-lost' | 'closed'): void {

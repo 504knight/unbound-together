@@ -21,7 +21,7 @@ class FakeSocket implements SocketLike {
 	closed = false;
 	onopen: (() => void) | null = null;
 	onmessage: ((ev: { data: ArrayBuffer | Uint8Array }) => void) | null = null;
-	onclose: (() => void) | null = null;
+	onclose: ((ev?: { code?: number }) => void) | null = null;
 	send(data: Uint8Array) {
 		this.sent.push(decode(data)!);
 	}
@@ -33,8 +33,8 @@ class FakeSocket implements SocketLike {
 			data: encode(create(EnvelopeSchema, { protocolVersion: 1, seq: BigInt(seq), payload }))
 		});
 	}
-	drop() {
-		this.onclose?.();
+	drop(code?: number) {
+		this.onclose?.(code === undefined ? undefined : { code });
 	}
 }
 
@@ -156,6 +156,50 @@ describe('NetClient', () => {
 			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
 		});
 		expect(s.client.state).toBe('room-lost');
+	});
+
+	it('says Hello again after a server restart when the player has an identity', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload.case).toBe('sessionResume');
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
+		});
+		s.last().drop(1008);
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(RECONNECT_MS[1]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'hello',
+			value: { userToken: 'me-token' }
+		});
+	});
+
+	it('keeps trying with Hello past the grace period when the player has an identity', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		for (let t = 0; t <= RESUME_GRACE_MS; t += 8000) {
+			s.advance(8000);
+			s.last().drop();
+		}
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(8000);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload.case).toBe('hello');
+	});
+
+	it('stops when the game was opened elsewhere instead of taking the session back', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop(1008);
+		expect(s.client.state).toBe('room-lost');
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(1);
 	});
 
 	it('gives up with room-lost once the server-side grace period has passed', () => {
