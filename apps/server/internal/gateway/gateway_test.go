@@ -203,3 +203,40 @@ func TestResumeKeepsTheRoomAndReplaysMissedMessages(t *testing.T) {
 		t.Fatalf("after resume B got %v", got)
 	}
 }
+
+// A phone that switched network leaves its old socket half-open: never read, never closed.
+// The resume must still be answered at once, with replay and live messages in seq order.
+func TestResumeOverAHalfOpenConnectionIsPromptAndInOrder(t *testing.T) {
+	url := startServer(t)
+	a, b, aAck, code := pair(t, url)
+	leave := &pb.Envelope{Payload: &pb.Envelope_RoomLeave{RoomLeave: &pb.RoomLeave{}}}
+	join := &pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}}
+	b.send(leave) // A misses these two on its dead socket
+	b.must(2 * time.Second)
+	b.send(join)
+	b.must(2 * time.Second)
+
+	a2 := dial(t, url)
+	start := time.Now()
+	a2.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{
+		ResumeToken: aAck.ResumeToken, LastSeq: a.lastSeq}}})
+	b.send(leave) // a live RoomState racing the replay
+
+	first := a2.must(2 * time.Second)
+	if first.GetResumeAck() == nil || time.Since(start) > time.Second {
+		t.Fatalf("first message %v after %v; want ResumeAck within 1 s", first, time.Since(start))
+	}
+	want := a.lastSeq + 1
+	for env := a2.recv(500 * time.Millisecond); env != nil; env = a2.recv(500 * time.Millisecond) {
+		if env.Seq == 0 {
+			continue
+		}
+		if env.Seq != want {
+			t.Fatalf("got seq %d, want %d (replay and live messages out of order)", env.Seq, want)
+		}
+		want++
+	}
+	if want != a.lastSeq+4 {
+		t.Fatalf("received reliable seqs up to %d, want 3 after %d", want-1, a.lastSeq)
+	}
+}

@@ -104,7 +104,10 @@ func (s *Store) ByToken(token string) (*Session, bool) {
 	return sess, ok
 }
 
-// Resume reconnects a session and returns the reliable messages after lastSeq.
+// Resume reconnects a session and returns the reliable messages after lastSeq. A session
+// that can't be resumed (grace passed, or the ring lost some of those messages) is removed.
+// Callers must keep Ring.Push from running concurrently (the gateway's sendMu) so that the
+// returned messages and later pushes don't overlap or leave a gap.
 func (s *Store) Resume(resumeToken string, lastSeq uint64) (*Session, []*pb.Envelope, error) {
 	s.mu.Lock()
 	sess, ok := s.byResume[hashToken(resumeToken)]
@@ -112,17 +115,13 @@ func (s *Store) Resume(resumeToken string, lastSeq uint64) (*Session, []*pb.Enve
 		s.mu.Unlock()
 		return nil, nil, ErrUnknownToken
 	}
-	if !sess.online && s.now().Sub(sess.offlineSince) > ResumeGrace {
+	defer s.mu.Unlock()
+	missed, inRing := sess.Ring.Since(lastSeq)
+	if (!sess.online && s.now().Sub(sess.offlineSince) > ResumeGrace) || !inRing {
 		s.removeLocked(sess)
-		s.mu.Unlock()
 		return nil, nil, ErrResumeExpired
 	}
 	sess.online = true
-	s.mu.Unlock()
-	missed, ok := sess.Ring.Since(lastSeq)
-	if !ok {
-		return nil, nil, ErrResumeExpired
-	}
 	return sess, missed, nil
 }
 

@@ -24,7 +24,8 @@ const (
 	// IdleTimeout closes a connection that sent nothing (clients ping every 10 s).
 	IdleTimeout = 30 * time.Second
 	ReadLimit   = 64 << 10
-	sendQueue   = 64
+	// Room for a full resume replay plus live traffic.
+	sendQueue = session.RingSize + 64
 )
 
 // Rate classes: presence, and everything else. abuseFactor × the limit, sustained
@@ -45,7 +46,9 @@ type Gateway struct {
 
 	mu    sync.Mutex
 	conns map[string]*conn // by session ID
-	// sendMu keeps each session's reliable messages in seq order on the wire.
+	// sendMu serialises everything that numbers or orders reliable messages: Ring.Push plus
+	// enqueue, a resume's replay, and switching a session between connections. Holding it
+	// across a resume means no live message can overtake the replay or fall between them.
 	sendMu sync.Mutex
 }
 
@@ -57,10 +60,12 @@ type conn struct {
 	once sync.Once
 }
 
+// close never blocks: the close handshake waits up to 5 s on a half-open socket, so it
+// runs in the background.
 func (c *conn) close(code websocket.StatusCode, reason string) {
 	c.once.Do(func() {
 		close(c.done)
-		c.ws.Close(code, reason)
+		go c.ws.Close(code, reason)
 	})
 }
 
@@ -161,11 +166,13 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	}
 
 	res := env.GetSessionResume()
+	g.sendMu.Lock()
 	sess, missed, err := g.sessions.Resume(res.ResumeToken, res.LastSeq)
-	switch {
-	case errors.Is(err, session.ErrResumeExpired):
-		return nil, reject(pb.ErrorCode_ERROR_CODE_RESUME_EXPIRED, "session expired; join the room again")
-	case err != nil:
+	if err != nil {
+		g.sendMu.Unlock()
+		if errors.Is(err, session.ErrResumeExpired) {
+			return nil, reject(pb.ErrorCode_ERROR_CODE_RESUME_EXPIRED, "session expired; join the room again")
+		}
 		return nil, reject(pb.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "unknown session")
 	}
 	c := g.register(ws, sess)
@@ -173,11 +180,13 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	if len(missed) > 0 {
 		from = missed[0].Seq
 	}
-	g.enqueue(c, &pb.Envelope{Payload: &pb.Envelope_ResumeAck{ResumeAck: &pb.ResumeAck{ReplayedFrom: from}}})
+	g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_ResumeAck{ResumeAck: &pb.ResumeAck{ReplayedFrom: from}}}, g.now()), true)
 	for _, m := range missed {
-		g.enqueue(c, m)
+		g.enqueue(c, m, true)
 	}
-	for _, id := range g.rooms.SetOnline(sess.ID, true) {
+	notify := g.rooms.SetOnline(sess.ID, true)
+	g.sendMu.Unlock()
+	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: sess.ID, Online: true}}})
 	}
 	return c, nil
@@ -197,17 +206,22 @@ func (g *Gateway) register(ws *websocket.Conn, sess *session.Session) *conn {
 
 func (g *Gateway) disconnect(c *conn) {
 	c.close(websocket.StatusNormalClosure, "")
+	// Under sendMu, so a resume can't slip in between the check and marking the session
+	// offline (which would leave a live session marked offline and swept 2 minutes later).
+	g.sendMu.Lock()
 	g.mu.Lock()
 	current := g.conns[c.sess.ID] == c
 	if current {
 		delete(g.conns, c.sess.ID)
 	}
 	g.mu.Unlock()
-	if !current {
-		return // a newer connection took over this session
+	var notify []string
+	if current {
+		g.sessions.Disconnected(c.sess.ID)
+		notify = g.rooms.SetOnline(c.sess.ID, false)
 	}
-	g.sessions.Disconnected(c.sess.ID)
-	for _, id := range g.rooms.SetOnline(c.sess.ID, false) {
+	g.sendMu.Unlock()
+	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: c.sess.ID, Online: false}}})
 	}
 }
@@ -216,12 +230,12 @@ func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
 	id := c.sess.ID
 	switch p := env.Payload.(type) {
 	case *pb.Envelope_Ping:
-		g.enqueue(c, &pb.Envelope{Payload: &pb.Envelope_Pong{Pong: &pb.Pong{ClientMs: p.Ping.ClientMs}}})
+		g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Pong{Pong: &pb.Pong{ClientMs: p.Ping.ClientMs}}}, g.now()), false)
 	case *pb.Envelope_PlayerState:
 		// Droppable and partner-only; a sender with no partner gets nothing back.
 		if partner, ok := g.rooms.Partner(id); ok {
 			if pc := g.connFor(partner); pc != nil {
-				g.enqueue(pc, &pb.Envelope{SentAtMs: env.SentAtMs, Payload: p})
+				g.enqueue(pc, stamp(&pb.Envelope{SentAtMs: env.SentAtMs, Payload: p}, g.now()), false)
 			}
 		}
 	case *pb.Envelope_RoomCreate:
@@ -277,16 +291,17 @@ func (g *Gateway) sendReliable(sessionID string, env *pb.Envelope) {
 	if !ok {
 		return
 	}
+	stamp(env, g.now()) // before Push: ring entries are never written again
 	g.sendMu.Lock()
 	defer g.sendMu.Unlock()
 	sess.Ring.Push(env)
 	if c := g.connFor(sessionID); c != nil {
-		g.enqueue(c, env)
+		g.enqueue(c, env, true)
 	}
 }
 
 func (g *Gateway) sendError(c *conn, code pb.ErrorCode, msg string) {
-	g.enqueue(c, &pb.Envelope{Payload: &pb.Envelope_Error{Error: &pb.Error{Code: code, Message: msg}}})
+	g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Error{Error: &pb.Error{Code: code, Message: msg}}}, g.now()), false)
 }
 
 func (g *Gateway) connFor(sessionID string) *conn {
@@ -295,13 +310,19 @@ func (g *Gateway) connFor(sessionID string) *conn {
 	return g.conns[sessionID]
 }
 
-// enqueue never blocks: a droppable message is dropped when the queue is full; a
-// reliable one closes the connection instead, and the client resumes from the ring.
-func (g *Gateway) enqueue(c *conn, env *pb.Envelope) {
+// stamp fills the envelope header the server owns.
+func stamp(env *pb.Envelope, now time.Time) *pb.Envelope {
 	env.ProtocolVersion = ProtocolMajor
 	if env.SentAtMs == 0 {
-		env.SentAtMs = g.now().UnixMilli()
+		env.SentAtMs = now.UnixMilli()
 	}
+	return env
+}
+
+// enqueue never blocks and never modifies env (ring entries are shared). When the queue is
+// full a droppable message is dropped; a must-deliver one closes the connection instead,
+// and the client resumes from the ring.
+func (g *Gateway) enqueue(c *conn, env *pb.Envelope, mustDeliver bool) {
 	b, err := proto.Marshal(env)
 	if err != nil {
 		g.log.Error("marshal", "err", err)
@@ -311,7 +332,7 @@ func (g *Gateway) enqueue(c *conn, env *pb.Envelope) {
 	case c.out <- b:
 	case <-c.done:
 	default:
-		if env.Seq != 0 {
+		if mustDeliver {
 			c.close(websocket.StatusTryAgainLater, "too slow")
 		}
 	}

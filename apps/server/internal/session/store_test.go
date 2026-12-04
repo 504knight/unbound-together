@@ -107,3 +107,18 @@ func TestByID(t *testing.T) {
 		t.Fatal("ByID found a session that does not exist")
 	}
 }
+
+func TestResumeThatLostMessagesRemovesTheSession(t *testing.T) {
+	s := NewStore(time.Now)
+	sess, token, resume, _ := s.Create("Ash", rom)
+	for i := 0; i < RingSize+5; i++ {
+		sess.Ring.Push(&pb.Envelope{})
+	}
+	s.Disconnected(sess.ID)
+	if _, _, err := s.Resume(resume, 1); !errors.Is(err, ErrResumeExpired) {
+		t.Fatalf("err = %v, want ErrResumeExpired", err)
+	}
+	if _, ok := s.ByToken(token); ok {
+		t.Fatal("a session that can't be resumed must be removed, not left online")
+	}
+}
