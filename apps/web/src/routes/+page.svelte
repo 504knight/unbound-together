@@ -359,7 +359,7 @@
 					{room}
 					{readSelf}
 					{inBattle}
-					readRom={(a: number, n: number) => core.readBytes(a, n)}
+					readMemory={(a: number, n: number) => core.readBytes(a, n)}
 				/>{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
 		</div>

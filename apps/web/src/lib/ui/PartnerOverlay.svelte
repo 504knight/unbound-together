@@ -5,9 +5,10 @@
 	 * marker when no valid sprite is known. Purely cosmetic: it only reads memory.
 	 */
 	import { onDestroy, onMount } from 'svelte';
-	import { interpolate, partnerScreenPos, type Timed } from '#lib/coop/presence.ts';
+	import { partnerScreenPos } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
-	import { samePlace, type PlayerState } from '#lib/game/player-state.ts';
+	import { CameraTracker } from '#lib/game/camera.ts';
+	import type { PlayerState } from '#lib/game/player-state.ts';
 	import { walkFrame } from '#lib/game/walk-cycle.ts';
 	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
 
@@ -17,10 +18,11 @@
 		readSelf: () => PlayerState | null;
 		/** True while the game shows a battle rather than the overworld. */
 		inBattle: () => boolean;
-		/** Reads this player's own ROM (bus addresses); the partner's sprite comes from here. */
-		readRom: (address: number, length: number) => Uint8Array;
+		/** Reads this player's emulator memory (bus addresses): the camera, and the ROM the
+		 * partner's sprite comes from. */
+		readMemory: (address: number, length: number) => Uint8Array;
 	}
-	let { room, readSelf, inBattle, readRom }: Props = $props();
+	let { room, readSelf, inBattle, readMemory }: Props = $props();
 
 	const SCALE = 4;
 	const COLOR = '#5ec8e5';
@@ -28,9 +30,8 @@
 	let hud = $state('');
 	let raf = 0;
 	let frame = 0;
-	let selfPrev: Timed | null = null;
-	let selfCur: Timed | null = null;
-	const rom = (a: number, n: number) => readRom(a, n);
+	const camera = new CameraTracker();
+	const rom = (a: number, n: number) => readMemory(a, n);
 	const spriteImage = spriteFrames(rom);
 
 	function draw(now: number) {
@@ -41,19 +42,15 @@
 		ctx.clearRect(0, 0, 240, 160);
 		const self = readSelf();
 		room.publish(self, frame++);
-		// Position only: a walk-frame change mid-step must not restart the interpolation.
-		if (self && !samePlace(self, selfCur?.state ?? null)) {
-			selfPrev = selfCur;
-			selfCur = { state: self, atMs: now };
-		}
 		const partner = room.partnerAt(now);
 		const name = room.partner?.displayName ?? '';
-		if (!self || !selfCur || !partner) {
+		if (!self || !partner) {
 			hud = '';
 			return;
 		}
-		// The camera follows the local player's walk, so both positions are interpolated.
-		const me = interpolate(selfPrev, selfCur, now);
+		// Where the camera is, mid-step included, so the partner stays on its tile while the
+		// local player walks or runs. Until the camera is known on this map: the tile itself.
+		const me = camera.at(rom, self) ?? self;
 		const pos = partnerScreenPos({ ...self, ...me }, partner);
 		if (!pos) {
 			hud = `${name} is on another map`;

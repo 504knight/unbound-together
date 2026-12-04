@@ -40,33 +40,6 @@ export class PresencePublisher {
 	}
 }
 
-export interface Timed {
-	state: PlayerState;
-	atMs: number;
-}
-
-/** The partner's tile position at nowMs, walking from prev to cur over one step. */
-export function interpolate(
-	prev: Timed | null,
-	cur: Timed,
-	nowMs: number,
-	stepMs = STEP_MS
-): { x: number; y: number } {
-	const to = { x: cur.state.x, y: cur.state.y };
-	if (
-		!prev ||
-		prev.state.mapGroup !== cur.state.mapGroup ||
-		prev.state.mapNum !== cur.state.mapNum ||
-		Math.abs(cur.state.x - prev.state.x) + Math.abs(cur.state.y - prev.state.y) > 1
-	)
-		return to;
-	const t = Math.min(1, Math.max(0, (nowMs - cur.atMs) / stepMs));
-	return {
-		x: prev.state.x + (to.x - prev.state.x) * t,
-		y: prev.state.y + (to.y - prev.state.y) * t
-	};
-}
-
 /** Screen pixel of the partner's tile, or null when the partner is on another map. */
 export function partnerScreenPos(
 	self: PlayerState,
