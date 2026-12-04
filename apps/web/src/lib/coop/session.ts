@@ -17,6 +17,8 @@ export type Role = 'host' | 'guest';
 
 export const HASH_EVERY = 60;
 export const PARTNER_TIMEOUT_MS = 5000;
+/** Grace before the partner's first input: it may still be loading the start state. */
+export const START_TIMEOUT_MS = 30000;
 
 export interface SessionDeps {
 	emu: EmulatorDebug;
@@ -36,9 +38,12 @@ export class CoopSession {
 	endSlots: Uint8Array[] = [];
 	/** Checkpoints where both tabs' memory hashes agreed. */
 	hashesMatched = 0;
-	#lockstep = new Lockstep(0);
+	readonly #lockstep = new Lockstep(0);
 	#lastSent = -1;
 	#lastRemoteAt = 0;
+	#heardFrom = false;
+	/** Frame at which the partner reported its battle ended. */
+	#remoteEnd: number | undefined;
 	readonly #localHashes = new Map<number, string>();
 	readonly #remoteHashes = new Map<number, string>();
 
@@ -63,8 +68,10 @@ export class CoopSession {
 				this.phase = 'preparing';
 				return;
 			case 'input':
-				if (this.phase !== 'battling') return;
+				// Inputs can arrive before begin(): the partner may start first.
+				if (this.phase !== 'battling' && this.phase !== 'preparing') return;
 				this.#lastRemoteAt = this.deps.now();
+				this.#heardFrom = true;
 				try {
 					this.#lockstep.addRemote(m.frame, m.mask);
 				} catch (e) {
@@ -74,6 +81,9 @@ export class CoopSession {
 			case 'hash':
 				this.#remoteHashes.set(m.frame, m.sha1);
 				this.#compare(m.frame);
+				return;
+			case 'end':
+				if (this.phase === 'battling' || this.phase === 'preparing') this.#remoteEnd = m.frame;
 				return;
 			case 'bye':
 				if (this.phase === 'battling' || this.phase === 'preparing') {
@@ -87,8 +97,6 @@ export class CoopSession {
 	/** Both tabs have loaded the same start state: frame 0 starts now. */
 	begin(): void {
 		if (this.phase !== 'preparing') throw new Error(`Cannot begin from ${this.phase}`);
-		this.#lockstep = new Lockstep(0);
-		this.#lastSent = -1;
 		this.#lastRemoteAt = this.deps.now();
 		this.phase = 'battling';
 	}
@@ -103,8 +111,9 @@ export class CoopSession {
 		}
 		const inputs = this.#lockstep.inputsForCurrent();
 		if (!inputs) {
-			if (this.deps.now() - this.#lastRemoteAt > PARTNER_TIMEOUT_MS) {
-				this.#stop('partner-lost', `No input from partner for ${PARTNER_TIMEOUT_MS / 1000} s`);
+			const limit = this.#heardFrom ? PARTNER_TIMEOUT_MS : START_TIMEOUT_MS;
+			if (this.deps.now() - this.#lastRemoteAt > limit) {
+				this.#stop('partner-lost', `No input from partner for ${limit / 1000} s`);
 			}
 			return;
 		}
@@ -112,24 +121,32 @@ export class CoopSession {
 		const { emu } = this.deps;
 		emu.setKeys(routeKeys(this.#routeState(), host, guest));
 		await emu.stepFrames(1);
+		// Messages are delivered during the await: a desync or a bye may have stopped us.
+		if (this.phase !== 'battling') return;
 		this.#lockstep.advance();
 		this.deps.afterFrame?.();
 		const now = this.#lockstep.current;
-		if (emu.readBytes(candidate('gBattleOutcome').address, 1)[0] !== 0) {
-			// Slots 3..5 hold the guest's Pokémon only until the engine restores its backup.
-			this.endFrame = now;
-			this.endSlots = readSlots((a, n) => emu.readBytes(a, n), 3, 3);
-			this.phase = 'ended';
-			emu.setKeys(0);
-			if (this.role === 'host') this.deps.send({ t: 'end', frame: now, slots: this.endSlots.map((m) => Array.from(m)) });
+		const read = (a: number, n: number) => emu.readBytes(a, n);
+		const ended = read(candidate('gBattleOutcome').address, 1)[0] !== 0;
+		if (!ended && this.#remoteEnd !== undefined && now >= this.#remoteEnd) {
+			this.#stop('desynced', `Partner's battle ended at frame ${this.#remoteEnd}; this side's did not`);
 			return;
 		}
-		if (now % HASH_EVERY === 0) {
-			const sha1 = await hashMemory((a, n) => emu.readBytes(a, n));
-			this.#localHashes.set(now, sha1);
-			this.deps.send({ t: 'hash', frame: now, sha1 });
-			this.#compare(now);
+		if (!ended && now % HASH_EVERY !== 0) return;
+		// Slots 3..5 hold the guest's Pokémon only until the engine restores its backup.
+		const slots = ended ? readSlots(read, 3, 3) : [];
+		const sha1 = await hashMemory(read);
+		if (this.phase !== 'battling') return;
+		this.#localHashes.set(now, sha1);
+		this.deps.send({ t: 'hash', frame: now, sha1 });
+		if (ended) {
+			this.endFrame = now;
+			this.endSlots = slots;
+			this.phase = 'ended';
+			emu.setKeys(0);
+			if (this.role === 'host') this.deps.send({ t: 'end', frame: now, slots: slots.map((m) => Array.from(m)) });
 		}
+		this.#compare(now);
 	}
 
 	#routeState() {
@@ -145,8 +162,9 @@ export class CoopSession {
 		else this.#stop('desynced', `Desync at frame ${frame}`);
 	}
 
+	/** Stops a running battle; an ended one too, if its end-frame hash disagrees. */
 	#stop(phase: 'desynced' | 'partner-lost', reason: string): void {
-		if (this.phase !== 'battling') return;
+		if (this.phase !== 'battling' && this.phase !== 'ended') return;
 		this.phase = phase;
 		this.error = reason;
 		this.deps.emu.setKeys(0);

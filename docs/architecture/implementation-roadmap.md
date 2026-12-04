@@ -49,7 +49,7 @@ Items 1–2 done. Evidence is in [`docs/research/address-verification.md`](../re
 
 ### Plan C outcome (2026-12-04): **Go**, memory writes only. Next: Plan B (rooms)
 
-Items 5–6 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); evidence is in [`docs/research/battle-spike.md`](../research/battle-spike.md).
+Item 5 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); evidence is in [`docs/research/battle-spike.md`](../research/battle-spike.md).
 
 - **Tag battle from a normal trainer battle:** OR `DOUBLE | INGAME_PARTNER` into `gBattleTypeFlags` at trainer setup.
 - **Guest Pokémon:** inject into party slots 3–5 on the first battle-loop frame.

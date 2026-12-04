@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { EmulatorDebug } from '../emulator/types';
 import { INPUT_DELAY } from './lockstep';
 import type { CoopMessage } from './messages';
-import { CoopSession, HASH_EVERY, PARTNER_TIMEOUT_MS } from './session';
+import { CoopSession, HASH_EVERY, PARTNER_TIMEOUT_MS, START_TIMEOUT_MS } from './session';
 
 const ROM = 'b4776b82a4c7915d0fadeaa27e013523f99dfd94';
 
-function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity) {
+function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity, onStep?: (session: CoopSession) => void) {
 	const sent: CoopMessage[] = [];
 	const keys: number[] = [];
 	let steps = 0;
@@ -23,6 +23,7 @@ function setup(role: 'host' | 'guest' = 'host', outcomeAfter = Infinity) {
 		setKeys: (m: number) => keys.push(m),
 		stepFrames: async () => {
 			steps++;
+			onStep?.(session);
 		}
 	} as unknown as EmulatorDebug;
 	const session = new CoopSession(role, {
@@ -86,7 +87,8 @@ describe('CoopSession', () => {
 	it('gives up on a silent partner after PARTNER_TIMEOUT_MS', async () => {
 		const s = setup();
 		ready(s);
-		for (let i = 0; i < INPUT_DELAY + 1; i++) await s.session.tick(0);
+		s.session.receive({ t: 'input', frame: INPUT_DELAY, mask: 0 });
+		for (let i = 0; i < INPUT_DELAY + 2; i++) await s.session.tick(0);
 		expect(s.session.phase).toBe('battling');
 		s.advanceClock(PARTNER_TIMEOUT_MS + 1);
 		await s.session.tick(0);
@@ -124,5 +126,52 @@ describe('CoopSession', () => {
 		a.session.receive({ t: 'hash', frame: HASH_EVERY, sha1: local.sha1 });
 		expect(a.session.hashesMatched).toBe(1);
 		expect(a.session.phase).toBe('battling');
+	});
+
+	it('gives the partner START_TIMEOUT_MS to load the start state before its first input', async () => {
+		const s = setup();
+		ready(s);
+		for (let i = 0; i < INPUT_DELAY + 1; i++) await s.session.tick(0);
+		s.advanceClock(PARTNER_TIMEOUT_MS + 1);
+		await s.session.tick(0);
+		expect(s.session.phase).toBe('battling');
+		s.advanceClock(START_TIMEOUT_MS);
+		await s.session.tick(0);
+		expect(s.session.phase).toBe('partner-lost');
+	});
+
+	it('keeps inputs that arrive before begin()', async () => {
+		const s = setup('guest');
+		s.session.receive({ t: 'hello', role: 'host', romSha1: ROM });
+		s.session.receive({ t: 'input', frame: INPUT_DELAY, mask: 0x1 });
+		s.session.begin();
+		for (let i = 0; i < INPUT_DELAY + 1; i++) await s.session.tick(0);
+		expect(s.steps()).toBe(INPUT_DELAY + 1);
+	});
+
+	it('never ends a session that stopped during the step', async () => {
+		const s = setup('host', 1, (session) => session.receive({ t: 'bye', reason: 'gone' }));
+		ready(s);
+		await s.session.tick(0);
+		expect(s.session.phase).toBe('partner-lost');
+		expect(s.sent.some((m) => m.t === 'end' || m.t === 'hash')).toBe(false);
+	});
+
+	it('hashes the end frame and treats a mismatch there as a desync', async () => {
+		const s = setup('host', 3);
+		ready(s);
+		s.session.receive({ t: 'hash', frame: 3, sha1: 'f'.repeat(40) });
+		for (let i = 0; i < 5; i++) await s.session.tick(0);
+		expect(s.sent.some((m) => m.t === 'hash' && m.frame === 3)).toBe(true);
+		expect(s.session.phase).toBe('desynced');
+	});
+
+	it('is a desync when the partner ended at a frame this side passes without ending', async () => {
+		const s = setup('guest');
+		ready(s);
+		s.session.receive({ t: 'end', frame: 2, slots: [[], [], []] as number[][] });
+		for (let i = 0; i < 4; i++) await s.session.tick(0);
+		expect(s.session.phase).toBe('desynced');
+		expect(s.session.error).toMatch(/frame 2/);
 	});
 });

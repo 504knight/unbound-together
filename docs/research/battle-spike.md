@@ -66,7 +66,7 @@ Setup:
 | 2 | scripted, same as 1 | 4,972 | 82 | 0 | 60 fps | 0 ms |
 | 3 | owner played both windows by keyboard, including menus | 88,021 | 1,467 | 0 | 24 fps average | 0 ms (host) |
 
-- Both windows run on one machine, so "worst wait" measures pacing, not network latency.
+- Both windows run on one machine, so "worst wait" measures pacing, not network latency. It is also a floor: a wait shorter than about one animation frame (16 ms) reads as 0.
 - Battle 3's lower average speed is **not diagnosed**: the host never waited for the guest. The likely cause is Chrome throttling a covered or unfocused window. Plan B, with two devices, will measure it properly.
 - Scripted battles from the same start state are near replays, which is itself evidence of determinism.
 
@@ -100,3 +100,17 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 - **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
 - **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
 - **Bag policy.** Items used by the guest come from the host's bag.
+
+## Final-review fixes (2026-12-04)
+
+- **Session.**
+  - Stops are final: a `bye` or desync delivered during a step can no longer be overwritten by `ended`.
+  - The end frame is hashed and compared.
+  - Passing the partner's reported end frame without ending is a desync.
+  - Inputs that arrive before `begin()` are kept.
+  - The partner gets 30 s before its first input, then 5 s of silence at most.
+- **Lab.**
+  - Before sending `start`, the host requires that conversion and handover happened and that `checkGuestFighting` passes on the loaded battlers.
+  - The guest writes back only if its end slots match the host's and at least one Pokémon came back. Otherwise it restores its own state.
+  - "Restore my pre-battle state" is offered after a desync or a lost partner. Verified for the host: after the guest window closed, the restore returned to the overworld with party `[a6373e7b, be225d42]` and count 2.
+  - `guest-mons` and the host setup now run once.

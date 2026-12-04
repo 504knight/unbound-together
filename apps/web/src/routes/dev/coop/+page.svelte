@@ -222,7 +222,11 @@
 	let held = 0;
 	let helloAnswered = false;
 	let hostEnd: { frame: number; slots: Uint8Array[] } | undefined;
+	/** Each side's own pre-battle state: what a stopped or refused battle restores. */
 	let guestStash: Uint8Array | undefined;
+	let hostPreBattle: Uint8Array | undefined;
+	let monsSent = false;
+	let setupStarted = false;
 	let guestSent: Uint8Array[] = [];
 	const stats = $state({ frames: 0, worstWaitMs: 0, startedAt: 0, endedAt: 0, hashes: 0 });
 	let result = $state('');
@@ -291,12 +295,20 @@
 		}
 		session.receive(m);
 		if (session.error) status = session.error;
-		if (m.t === 'hello' && session.role === 'guest' && session.phase === 'preparing') {
+		if (m.t === 'hello' && session.role === 'guest' && session.phase === 'preparing' && !monsSent) {
+			monsSent = true;
 			send({ t: 'guest-mons', mons: guestSent.map((x) => Array.from(x)) });
 			status = 'Sent my Pokémon; the host is setting up the battle…';
 		}
-		if (m.t === 'guest-mons' && session.role === 'host' && session.phase === 'preparing') {
-			await hostSetup(m.mons.map((x) => Uint8Array.from(x)));
+		if (m.t === 'guest-mons' && session.role === 'host' && session.phase === 'preparing' && !setupStarted) {
+			setupStarted = true;
+			try {
+				await hostSetup(m.mons.map((x) => Uint8Array.from(x)));
+			} catch (e) {
+				const reason = `Host setup failed: ${e instanceof Error ? e.message : String(e)}`;
+				status = reason;
+				send({ t: 'bye', reason });
+			}
 		}
 		if (m.t === 'start' && session.role === 'guest' && session.phase === 'preparing') {
 			await core.loadStateBytes(Uint8Array.from(m.state));
@@ -315,18 +327,31 @@
 		status = 'Setting up the tag battle…';
 		solo.mons = mons;
 		await loadState(await fixture('host-trainer.state'));
+		hostPreBattle = await core.saveStateBytes();
 		armTagConversion(write);
 		for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
 		if (solo.loopFrame < 0) throw new Error('Battle loop never reached');
-		for (let i = 0; i < 600; i++) {
-			if (giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE)) break;
+		// Run until the battlers are loaded, keeping bank 2 handed over, and prove the guest's
+		// lead is the one fighting before sharing the start state.
+		const lead = mons[0];
+		const leadSpecies = lead[0x20] | (lead[0x21] << 8);
+		let handedOver = false;
+		for (let i = 0; i < 600 && readBattleSnapshot(read, 0).battleMonSpecies[2] === 0; i++) {
+			handedOver = giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE) || handedOver;
 			await soloStep(0);
 		}
-		const lead = mons[0];
+		const snap = readBattleSnapshot(read, 0);
+		if ((snap.battleTypeFlags & 0x400001) !== 0x400001) throw new Error('Not a tag battle: conversion failed');
+		if (!handedOver && snap.controllers[2] !== codeAnchor('PlayerBufferRunCommand')) {
+			throw new Error('Bank 2 was never handed to the player controller');
+		}
+		const fighting = checkGuestFighting(snap, leadSpecies);
+		if (!fighting.pass) throw new Error(`The guest's Pokémon is not fighting: ${fighting.observed}`);
+		giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
 		const state = await core.saveStateBytes();
 		await core.loadStateBytes(state);
 		core.setRtcFakeEpoch(EPOCH);
-		send({ t: 'start', state: Array.from(state), epochMs: EPOCH, guestSlot3Species: lead[0x20] | (lead[0x21] << 8) });
+		send({ t: 'start', state: Array.from(state), epochMs: EPOCH, guestSlot3Species: leadSpecies });
 		beginBattle();
 	}
 
@@ -374,6 +399,7 @@
 		}
 		if (session.phase === 'desynced' || session.phase === 'partner-lost') {
 			status = `Stopped (${session.phase}): ${session.error}`;
+			phase = session.phase;
 			return;
 		}
 		requestAnimationFrame(loop);
@@ -410,7 +436,15 @@
 		if (!session || session.phase !== 'ended' || !hostEnd || !guestStash || result) return;
 		const mine = session.endSlots.filter((m) => m.some((b) => b !== 0));
 		const same = hostEnd.frame === session.endFrame && session.endSlots.every((m, i) => hexOf(m) === hexOf(hostEnd!.slots[i]));
-		await loadState(guestStash);
+		await loadState(guestStash); // always back to the guest's own world first
+		if (!same || mine.length === 0) {
+			result = JSON.stringify({ role: 'guest', endFrame: session.endFrame, hostSlotsIdentical: same, returned: mine.length, writeBack: 'refused' });
+			status = !same
+				? 'Refused: the host saw different results. Restored my pre-battle state.'
+				: 'Refused: none of my Pokémon came back. Restored my pre-battle state.';
+			localStorage.setItem('ut-coop-guest-result', result);
+			return;
+		}
 		const own = Array.from({ length: 6 }, (_, i) => core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE));
 		let wrote = 'not attempted';
 		try {
@@ -439,6 +473,16 @@
 		localStorage.setItem('ut-coop-guest-result', result);
 		status = same ? `Done: write-back ${wrote}` : 'Done, but the host saw different slots!';
 	}
+
+	/** After a desync or a lost partner: each side goes back to its own pre-battle state. */
+	async function restorePreBattle() {
+		const own = role === 'guest' ? guestStash : hostPreBattle;
+		if (!own) return;
+		await loadState(own);
+		status = 'Restored my pre-battle state';
+		restored = true;
+	}
+	let restored = $state(false);
 
 	function onKey(e: KeyboardEvent, down: boolean) {
 		const button = KEYBOARD[e.code];
@@ -484,6 +528,9 @@
 				<p class="turn" class:mine={turn === role}>
 					{turn === role ? 'Your turn' : `Waiting for ${turn}…`}
 				</p>
+			{/if}
+			{#if (phase === 'desynced' || phase === 'partner-lost') && !restored}
+				<div class="row"><button onclick={restorePreBattle}>Restore my pre-battle state</button></div>
 			{/if}
 			<p>Frames {stats.frames} · checkpoints matched {stats.hashes} · worst wait {Math.round(stats.worstWaitMs)} ms</p>
 			{#if result}<pre>{result}</pre>{/if}

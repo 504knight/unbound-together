@@ -35,6 +35,11 @@ Co-op NPC trainer battles run as Unbound's own tag battle, on the host's emulato
 - **One machine, two windows.** There's no network latency yet; Plan B (rooms over WebSockets) carries the real-network test.
 - **The manual battle averaged 24 fps**, cause undiagnosed. The scripted ones ran at 60.
 - **One fixture pair.** The host has 2 Pokémon and the guest 1 (synthetic, borrowed from an enemy party). One trainer (Picnicker Kelly, 2 Pokémon).
+- **Wins only.** All 3 battles ended with `gBattleOutcome` = 1.
+  - A loss or whiteout is untested, and so is the engine's restore of slots 3–5 after one.
+  - Other outcomes (2 and up) are also untested.
+  - The host-restore behavior in step 5 is therefore shown for wins only.
+- **Guest EXP and the ROM-patch criterion.** The plan named guest EXP as a possible reason for the ROM-patch fallback. Go still stands, because EXP can be computed and granted at write-back with memory writes only. That approach is unproven, and if Phase 4 cannot make it work, the EXP-loop patch is the fallback.
 - **Unbound-specific pointers.** The partner-controller idle pointer and the 0x89F8DE1 target state were observed, not read from source. A different Unbound build would need them re-checked.
 - **One-Pokémon trainers.** Per CFRU source they fall back to a single battle (`build_pokemon.c:435`), consistent with the owner's ruling that they stay single-player. Unconfirmed at runtime.
 
@@ -52,4 +57,4 @@ Co-op NPC trainer battles run as Unbound's own tag battle, on the host's emulato
 **Plan B (rooms):**
 - The lab messages (`lib/coop/messages.ts`) and session (`lib/coop/session.ts`) move onto the server relay.
 - Partner pinning by id becomes room membership.
-- Disconnect recovery: today a 5 s silence or a `bye` stops both sides, and each player restores their own pre-battle state.
+- Disconnect recovery: today a 5 s silence (30 s before the partner's first input) or a `bye` stops both sides. The lab then offers each player a "Restore my pre-battle state" action: the guest's stashed state, or the host's state from before conversion. Verified for the host by closing the guest mid-battle. The guest also restores automatically when the host's results disagree or none of its Pokémon come back; in that case nothing is written back.
