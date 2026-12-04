@@ -14,7 +14,9 @@ import (
 	"crypto/rand"
 	"strings"
 
+	"unbound-together/server/internal/campaign"
 	"unbound-together/server/internal/db"
+	"unbound-together/server/internal/devapi"
 	"unbound-together/server/internal/gateway"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
@@ -53,9 +55,15 @@ func run(log *slog.Logger) error {
 	}
 
 	// Players, rooms and campaigns live in Postgres; sessions and presence in memory.
-	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), time.Now, splitList(os.Getenv("WS_ORIGINS")))
+	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), campaign.NewLog(pool), time.Now, splitList(os.Getenv("WS_ORIGINS")))
 	mux := http.NewServeMux()
 	mux.Handle("/ws", gw)
+	if os.Getenv("UT_DEV_EVENTS") == "1" {
+		// Development only: lets a local script record campaign events until Phase 4's
+		// battles do. Never set this in production.
+		log.Warn("dev campaign emitter enabled", "path", devapi.Path)
+		mux.Handle(devapi.Path, devapi.Handler(gw.Emit))
+	}
 	mux.Handle("/", web.NewHandler(os.DirFS(webDir)))
 
 	srv := &http.Server{

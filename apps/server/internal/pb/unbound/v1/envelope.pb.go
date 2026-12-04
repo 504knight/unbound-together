@@ -46,6 +46,9 @@ type Envelope struct {
 	//	*Envelope_RoomState
 	//	*Envelope_MemberPresence
 	//	*Envelope_PlayerState
+	//	*Envelope_CampaignStatus
+	//	*Envelope_CampaignEvent
+	//	*Envelope_CampaignAck
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -233,6 +236,33 @@ func (x *Envelope) GetPlayerState() *PlayerStateUpdate {
 	return nil
 }
 
+func (x *Envelope) GetCampaignStatus() *CampaignStatus {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_CampaignStatus); ok {
+			return x.CampaignStatus
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetCampaignEvent() *CampaignEvent {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_CampaignEvent); ok {
+			return x.CampaignEvent
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetCampaignAck() *CampaignAck {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_CampaignAck); ok {
+			return x.CampaignAck
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -289,6 +319,18 @@ type Envelope_PlayerState struct {
 	PlayerState *PlayerStateUpdate `protobuf:"bytes,30,opt,name=player_state,json=playerState,proto3,oneof"`
 }
 
+type Envelope_CampaignStatus struct {
+	CampaignStatus *CampaignStatus `protobuf:"bytes,40,opt,name=campaign_status,json=campaignStatus,proto3,oneof"`
+}
+
+type Envelope_CampaignEvent struct {
+	CampaignEvent *CampaignEvent `protobuf:"bytes,41,opt,name=campaign_event,json=campaignEvent,proto3,oneof"`
+}
+
+type Envelope_CampaignAck struct {
+	CampaignAck *CampaignAck `protobuf:"bytes,42,opt,name=campaign_ack,json=campaignAck,proto3,oneof"`
+}
+
 func (*Envelope_Hello) isEnvelope_Payload() {}
 
 func (*Envelope_HelloAck) isEnvelope_Payload() {}
@@ -315,12 +357,18 @@ func (*Envelope_MemberPresence) isEnvelope_Payload() {}
 
 func (*Envelope_PlayerState) isEnvelope_Payload() {}
 
+func (*Envelope_CampaignStatus) isEnvelope_Payload() {}
+
+func (*Envelope_CampaignEvent) isEnvelope_Payload() {}
+
+func (*Envelope_CampaignAck) isEnvelope_Payload() {}
+
 var File_unbound_v1_envelope_proto protoreflect.FileDescriptor
 
 const file_unbound_v1_envelope_proto_rawDesc = "" +
 	"\n" +
 	"\x19unbound/v1/envelope.proto\x12\n" +
-	"unbound.v1\x1a\x1aunbound/v1/overworld.proto\x1a\x15unbound/v1/room.proto\x1a\x18unbound/v1/session.proto\"\xc4\x06\n" +
+	"unbound.v1\x1a\x19unbound/v1/campaign.proto\x1a\x1aunbound/v1/overworld.proto\x1a\x15unbound/v1/room.proto\x1a\x18unbound/v1/session.proto\"\x8d\b\n" +
 	"\bEnvelope\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x10\n" +
@@ -344,7 +392,10 @@ const file_unbound_v1_envelope_proto_rawDesc = "" +
 	"\n" +
 	"room_state\x18\x17 \x01(\v2\x15.unbound.v1.RoomStateH\x00R\troomState\x12E\n" +
 	"\x0fmember_presence\x18\x18 \x01(\v2\x1a.unbound.v1.MemberPresenceH\x00R\x0ememberPresence\x12B\n" +
-	"\fplayer_state\x18\x1e \x01(\v2\x1d.unbound.v1.PlayerStateUpdateH\x00R\vplayerStateB\t\n" +
+	"\fplayer_state\x18\x1e \x01(\v2\x1d.unbound.v1.PlayerStateUpdateH\x00R\vplayerState\x12E\n" +
+	"\x0fcampaign_status\x18( \x01(\v2\x1a.unbound.v1.CampaignStatusH\x00R\x0ecampaignStatus\x12B\n" +
+	"\x0ecampaign_event\x18) \x01(\v2\x19.unbound.v1.CampaignEventH\x00R\rcampaignEvent\x12<\n" +
+	"\fcampaign_ack\x18* \x01(\v2\x17.unbound.v1.CampaignAckH\x00R\vcampaignAckB\t\n" +
 	"\apayloadb\x06proto3"
 
 var (
@@ -375,6 +426,9 @@ var file_unbound_v1_envelope_proto_goTypes = []any{
 	(*RoomState)(nil),         // 11: unbound.v1.RoomState
 	(*MemberPresence)(nil),    // 12: unbound.v1.MemberPresence
 	(*PlayerStateUpdate)(nil), // 13: unbound.v1.PlayerStateUpdate
+	(*CampaignStatus)(nil),    // 14: unbound.v1.CampaignStatus
+	(*CampaignEvent)(nil),     // 15: unbound.v1.CampaignEvent
+	(*CampaignAck)(nil),       // 16: unbound.v1.CampaignAck
 }
 var file_unbound_v1_envelope_proto_depIdxs = []int32{
 	1,  // 0: unbound.v1.Envelope.hello:type_name -> unbound.v1.Hello
@@ -390,11 +444,14 @@ var file_unbound_v1_envelope_proto_depIdxs = []int32{
 	11, // 10: unbound.v1.Envelope.room_state:type_name -> unbound.v1.RoomState
 	12, // 11: unbound.v1.Envelope.member_presence:type_name -> unbound.v1.MemberPresence
 	13, // 12: unbound.v1.Envelope.player_state:type_name -> unbound.v1.PlayerStateUpdate
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	14, // 13: unbound.v1.Envelope.campaign_status:type_name -> unbound.v1.CampaignStatus
+	15, // 14: unbound.v1.Envelope.campaign_event:type_name -> unbound.v1.CampaignEvent
+	16, // 15: unbound.v1.Envelope.campaign_ack:type_name -> unbound.v1.CampaignAck
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_unbound_v1_envelope_proto_init() }
@@ -402,6 +459,7 @@ func file_unbound_v1_envelope_proto_init() {
 	if File_unbound_v1_envelope_proto != nil {
 		return
 	}
+	file_unbound_v1_campaign_proto_init()
 	file_unbound_v1_overworld_proto_init()
 	file_unbound_v1_room_proto_init()
 	file_unbound_v1_session_proto_init()
@@ -419,6 +477,9 @@ func file_unbound_v1_envelope_proto_init() {
 		(*Envelope_RoomState)(nil),
 		(*Envelope_MemberPresence)(nil),
 		(*Envelope_PlayerState)(nil),
+		(*Envelope_CampaignStatus)(nil),
+		(*Envelope_CampaignEvent)(nil),
+		(*Envelope_CampaignAck)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

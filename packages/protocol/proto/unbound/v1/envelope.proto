@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package unbound.v1;
 
+import "unbound/v1/campaign.proto";
 import "unbound/v1/overworld.proto";
 import "unbound/v1/room.proto";
 import "unbound/v1/session.proto";
@@ -29,5 +30,8 @@ message Envelope {
     RoomState room_state = 23;
     MemberPresence member_presence = 24;
     PlayerStateUpdate player_state = 30;
+    CampaignStatus campaign_status = 40;
+    CampaignEvent campaign_event = 41;
+    CampaignAck campaign_ack = 42;
   }
 }

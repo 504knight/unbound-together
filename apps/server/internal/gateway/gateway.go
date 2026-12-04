@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
+	"unbound-together/server/internal/campaign"
 	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
@@ -42,8 +43,9 @@ type Gateway struct {
 	log      *slog.Logger
 	users    *users.Store
 	sessions *session.Store
-	rooms    *room.Rooms
-	now      func() time.Time
+	rooms     *room.Rooms
+	campaigns *campaign.Log
+	now       func() time.Time
 	origins  []string
 
 	mu    sync.Mutex
@@ -73,8 +75,8 @@ func (c *conn) close(code websocket.StatusCode, reason string) {
 
 // New returns the /ws handler. origins are extra allowed Origin host patterns
 // (same-origin is always allowed), e.g. a LAN address for phone testing.
-func New(log *slog.Logger, us *users.Store, sessions *session.Store, rooms *room.Rooms, now func() time.Time, origins []string) *Gateway {
-	return &Gateway{log: log, users: us, sessions: sessions, rooms: rooms, now: now, origins: origins, conns: map[string]*conn{}}
+func New(log *slog.Logger, us *users.Store, sessions *session.Store, rooms *room.Rooms, campaigns *campaign.Log, now func() time.Time, origins []string) *Gateway {
+	return &Gateway{log: log, users: us, sessions: sessions, rooms: rooms, campaigns: campaigns, now: now, origins: origins, conns: map[string]*conn{}}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +186,7 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 			g.log.Error("restore room", "err", err)
 		case inRoom:
 			g.broadcastState(u.ID)
+			g.pushCampaign(ctx, u.ID)
 		}
 		return c, nil
 	}
@@ -278,6 +281,7 @@ func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 			return
 		}
 		g.broadcastState(id)
+		g.pushCampaign(ctx, id)
 	case *pb.Envelope_RoomJoin:
 		_, err := g.rooms.Join(ctx, memberOf(c.sess), p.RoomJoin.InviteCode)
 		switch {
@@ -292,6 +296,20 @@ func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not join")
 		default:
 			g.broadcastState(id)
+			g.pushCampaign(ctx, id) // a joiner inherits the room's progress
+		}
+	case *pb.Envelope_CampaignAck:
+		campaignID, ok := g.rooms.CampaignFor(id)
+		if !ok {
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM, "not in a room")
+			return
+		}
+		err := g.campaigns.Ack(ctx, campaignID, id, p.CampaignAck.AppliedVersion)
+		switch {
+		case errors.Is(err, campaign.ErrAckAhead):
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, err.Error())
+		case err != nil:
+			g.log.Error("campaign ack", "err", err)
 		}
 	case *pb.Envelope_RoomLeave:
 		partner, hadPartner := g.rooms.Partner(id)
@@ -311,6 +329,54 @@ func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 	default:
 		g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "unexpected message")
 	}
+}
+
+// pushCampaign sends userID the campaign status and every event after their ack. The
+// client ignores events it already has, so overlapping with a live Emit is harmless.
+func (g *Gateway) pushCampaign(ctx context.Context, userID string) {
+	campaignID, ok := g.rooms.CampaignFor(userID)
+	if !ok {
+		return
+	}
+	head, acked, err := g.campaigns.Status(ctx, campaignID, userID)
+	if err != nil {
+		g.log.Error("campaign status", "err", err)
+		return
+	}
+	events, err := g.campaigns.Since(ctx, campaignID, acked)
+	if err != nil {
+		g.log.Error("campaign catch-up", "err", err)
+		return
+	}
+	g.sendReliable(userID, &pb.Envelope{Payload: &pb.Envelope_CampaignStatus{CampaignStatus: &pb.CampaignStatus{HeadVersion: head, AckedVersion: acked}}})
+	for _, e := range events {
+		g.sendReliable(userID, campaignEventEnv(e))
+	}
+}
+
+func campaignEventEnv(e campaign.Event) *pb.Envelope {
+	return &pb.Envelope{Payload: &pb.Envelope_CampaignEvent{CampaignEvent: &pb.CampaignEvent{
+		Version: e.Version, EventId: e.EventID, RecipeId: e.RecipeID}}}
+}
+
+// Emit records a campaign event for the room with that invite code and, if it is new,
+// sends it to every member with a session (online now, or resumable from their ring).
+// Members without a session get it on their next Hello. This is the only way events are
+// created: no client message reaches it.
+func (g *Gateway) Emit(ctx context.Context, roomCode, eventID, recipeID string) (campaign.Event, bool, error) {
+	campaignID, members, err := g.rooms.CampaignByCode(ctx, roomCode)
+	if err != nil {
+		return campaign.Event{}, false, err
+	}
+	e, created, err := g.campaigns.Append(ctx, campaignID, eventID, recipeID)
+	if err != nil || !created {
+		return e, created, err
+	}
+	g.log.Info("campaign event", "campaign", campaignID, "version", e.Version, "event", eventID, "recipe", recipeID)
+	for _, id := range members {
+		g.sendReliable(id, campaignEventEnv(e))
+	}
+	return e, true, nil
 }
 
 // broadcastState sends the current RoomState to every member of userID's room.

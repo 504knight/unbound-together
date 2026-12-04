@@ -256,15 +256,16 @@ func (r *Rooms) CampaignFor(userID string) (string, bool) {
 	return room.CampaignID, true
 }
 
-// CampaignByCode is the campaign of the room with that invite code, from Postgres.
-func (r *Rooms) CampaignByCode(ctx context.Context, code string) (string, error) {
-	var id string
-	err := r.pool.QueryRow(ctx, `SELECT campaign_id::text FROM rooms WHERE invite_code = $1`,
-		strings.ToUpper(strings.TrimSpace(code))).Scan(&id)
+// CampaignByCode is the campaign of the room with that invite code and its members' user
+// IDs, from Postgres (the room needn't be loaded).
+func (r *Rooms) CampaignByCode(ctx context.Context, code string) (campaignID string, memberIDs []string, err error) {
+	err = r.pool.QueryRow(ctx, `SELECT r.campaign_id::text, coalesce(array_agg(rm.user_id::text) FILTER (WHERE rm.user_id IS NOT NULL), '{}')
+		FROM rooms r LEFT JOIN room_members rm ON rm.room_id = r.id WHERE r.invite_code = $1 GROUP BY r.id`,
+		strings.ToUpper(strings.TrimSpace(code))).Scan(&campaignID, &memberIDs)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return "", nil, ErrNotFound
 	}
-	return id, err
+	return campaignID, memberIDs, err
 }
 
 // Sweep evicts rooms from memory that have had nobody online for EmptyRoomTTL.

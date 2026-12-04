@@ -4,6 +4,8 @@
 
 import type { GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
+import type { CampaignAck, CampaignEvent, CampaignStatus } from './campaign_pb.ts';
+import { file_unbound_v1_campaign } from './campaign_pb.ts';
 import type { PlayerStateUpdate } from './overworld_pb.ts';
 import { file_unbound_v1_overworld } from './overworld_pb.ts';
 import type { MemberPresence, RoomCreate, RoomJoin, RoomLeave, RoomState } from './room_pb.ts';
@@ -18,8 +20,13 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_envelope: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chl1bmJvdW5kL3YxL2VudmVsb3BlLnByb3RvEgp1bmJvdW5kLnYxIpgFCghFbnZlbG9wZRIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEgsKA3NlcRgCIAEoBBILCgNhY2sYAyABKAQSEgoKc2VudF9hdF9tcxgEIAEoAxIiCgVoZWxsbxgKIAEoCzIRLnVuYm91bmQudjEuSGVsbG9IABIpCgloZWxsb19hY2sYCyABKAsyFC51bmJvdW5kLnYxLkhlbGxvQWNrSAASMwoOc2Vzc2lvbl9yZXN1bWUYDCABKAsyGS51bmJvdW5kLnYxLlNlc3Npb25SZXN1bWVIABIrCgpyZXN1bWVfYWNrGA0gASgLMhUudW5ib3VuZC52MS5SZXN1bWVBY2tIABIgCgRwaW5nGA4gASgLMhAudW5ib3VuZC52MS5QaW5nSAASIAoEcG9uZxgPIAEoCzIQLnVuYm91bmQudjEuUG9uZ0gAEiIKBWVycm9yGBAgASgLMhEudW5ib3VuZC52MS5FcnJvckgAEi0KC3Jvb21fY3JlYXRlGBQgASgLMhYudW5ib3VuZC52MS5Sb29tQ3JlYXRlSAASKQoJcm9vbV9qb2luGBUgASgLMhQudW5ib3VuZC52MS5Sb29tSm9pbkgAEisKCnJvb21fbGVhdmUYFiABKAsyFS51bmJvdW5kLnYxLlJvb21MZWF2ZUgAEisKCnJvb21fc3RhdGUYFyABKAsyFS51bmJvdW5kLnYxLlJvb21TdGF0ZUgAEjUKD21lbWJlcl9wcmVzZW5jZRgYIAEoCzIaLnVuYm91bmQudjEuTWVtYmVyUHJlc2VuY2VIABI1CgxwbGF5ZXJfc3RhdGUYHiABKAsyHS51bmJvdW5kLnYxLlBsYXllclN0YXRlVXBkYXRlSABCCQoHcGF5bG9hZGIGcHJvdG8z',
-		[file_unbound_v1_overworld, file_unbound_v1_room, file_unbound_v1_session]
+		'Chl1bmJvdW5kL3YxL2VudmVsb3BlLnByb3RvEgp1bmJvdW5kLnYxIrUGCghFbnZlbG9wZRIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEgsKA3NlcRgCIAEoBBILCgNhY2sYAyABKAQSEgoKc2VudF9hdF9tcxgEIAEoAxIiCgVoZWxsbxgKIAEoCzIRLnVuYm91bmQudjEuSGVsbG9IABIpCgloZWxsb19hY2sYCyABKAsyFC51bmJvdW5kLnYxLkhlbGxvQWNrSAASMwoOc2Vzc2lvbl9yZXN1bWUYDCABKAsyGS51bmJvdW5kLnYxLlNlc3Npb25SZXN1bWVIABIrCgpyZXN1bWVfYWNrGA0gASgLMhUudW5ib3VuZC52MS5SZXN1bWVBY2tIABIgCgRwaW5nGA4gASgLMhAudW5ib3VuZC52MS5QaW5nSAASIAoEcG9uZxgPIAEoCzIQLnVuYm91bmQudjEuUG9uZ0gAEiIKBWVycm9yGBAgASgLMhEudW5ib3VuZC52MS5FcnJvckgAEi0KC3Jvb21fY3JlYXRlGBQgASgLMhYudW5ib3VuZC52MS5Sb29tQ3JlYXRlSAASKQoJcm9vbV9qb2luGBUgASgLMhQudW5ib3VuZC52MS5Sb29tSm9pbkgAEisKCnJvb21fbGVhdmUYFiABKAsyFS51bmJvdW5kLnYxLlJvb21MZWF2ZUgAEisKCnJvb21fc3RhdGUYFyABKAsyFS51bmJvdW5kLnYxLlJvb21TdGF0ZUgAEjUKD21lbWJlcl9wcmVzZW5jZRgYIAEoCzIaLnVuYm91bmQudjEuTWVtYmVyUHJlc2VuY2VIABI1CgxwbGF5ZXJfc3RhdGUYHiABKAsyHS51bmJvdW5kLnYxLlBsYXllclN0YXRlVXBkYXRlSAASNQoPY2FtcGFpZ25fc3RhdHVzGCggASgLMhoudW5ib3VuZC52MS5DYW1wYWlnblN0YXR1c0gAEjMKDmNhbXBhaWduX2V2ZW50GCkgASgLMhkudW5ib3VuZC52MS5DYW1wYWlnbkV2ZW50SAASLwoMY2FtcGFpZ25fYWNrGCogASgLMhcudW5ib3VuZC52MS5DYW1wYWlnbkFja0gAQgkKB3BheWxvYWRiBnByb3RvMw',
+		[
+			file_unbound_v1_campaign,
+			file_unbound_v1_overworld,
+			file_unbound_v1_room,
+			file_unbound_v1_session
+		]
 	);
 
 /**
@@ -148,6 +155,27 @@ export type Envelope = Message<'unbound.v1.Envelope'> & {
 				 */
 				value: PlayerStateUpdate;
 				case: 'playerState';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.CampaignStatus campaign_status = 40;
+				 */
+				value: CampaignStatus;
+				case: 'campaignStatus';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.CampaignEvent campaign_event = 41;
+				 */
+				value: CampaignEvent;
+				case: 'campaignEvent';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.CampaignAck campaign_ack = 42;
+				 */
+				value: CampaignAck;
+				case: 'campaignAck';
 		  }
 		| { case: undefined; value?: undefined };
 };

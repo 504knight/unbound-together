@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package unbound.v1;
+
+// The room's shared progress. Events are created only by the server; a client applies
+// them in version order at a safe point and acknowledges after its next in-game save.
+
+// Sent after a player is (back) in a room, before any catch-up events.
+message CampaignStatus {
+  // The campaign's latest event version.
+  uint64 head_version = 1;
+  // How far this player has acknowledged.
+  uint64 acked_version = 2;
+}
+
+message CampaignEvent {
+  // Gapless, starting at 1.
+  uint64 version = 1;
+  // Deterministic, e.g. "gym:1": the same achievement is never two events.
+  string event_id = 2;
+  // What the client applies, e.g. "gym-1".
+  string recipe_id = 3;
+}
+
+// The player applied and saved every event up to applied_version. Never moves backwards;
+// above the head it is rejected with BAD_MESSAGE.
+message CampaignAck {
+  uint64 applied_version = 1;
+}
