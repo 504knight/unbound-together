@@ -73,13 +73,23 @@ export const MAX_LAGGED_READS = 4;
 export class SpriteReader {
 	#last: SpriteRef | null = null;
 	#misses = 0;
+	#slot: number | null = null;
+
+	/** The OAM palette number of the frame `read` last returned (the scene's tint is read
+	 * from it), or null when it returned none. Not sent: it is this client's own slot. */
+	get paletteSlot(): number | null {
+		return this.#slot;
+	}
 
 	read(read: Read): SpriteRef | null {
+		let ref: SpriteRef | null;
 		try {
-			return this.#read(read);
+			ref = this.#read(read);
 		} catch {
-			return null;
+			ref = null;
 		}
+		if (!ref) this.#slot = null;
+		return ref;
 	}
 
 	#read(read: Read): SpriteRef | null {
@@ -117,6 +127,7 @@ export class SpriteReader {
 		// The game's own colours, before the time-of-day tint (which only reaches hardware).
 		const slot = candidate('gPlttBufferUnfaded').address + OBJ_PALETTE_OFFSET + (attr2 >> 12) * 32;
 		const colors = read(slot, 32).slice();
+		this.#slot = attr2 >> 12;
 		this.#last = { tiles, anims, images, colors, width, height, hFlip: ((cmd >> 22) & 1) === 1 };
 		return this.#last;
 	}

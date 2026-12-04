@@ -129,6 +129,28 @@ describe('SpriteReader', () => {
 		expect(reader.read(w.read)).toEqual(expected(5, false));
 	});
 
+	it('reports the palette slot of the frame it read', () => {
+		const w = world();
+		w.put(SPRITES + 4, [0x00, 0x20]); // attr2 paletteNum 2
+		w.setFrame(4);
+		w.showInVram(4);
+		const r = new SpriteReader();
+		r.read(w.read);
+		expect(r.paletteSlot).toBe(2);
+	});
+
+	it('has no palette slot when there is no sprite', () => {
+		const w = world();
+		w.setFrame(4);
+		w.showInVram(4);
+		const r = new SpriteReader();
+		r.read(w.read);
+		w.put(frameAddr(4), new Uint8Array(512));
+		w.put(OBJ_VRAM, new Uint8Array(512));
+		expect(r.read(w.read)).toBeNull();
+		expect(r.paletteSlot).toBeNull();
+	});
+
 	it('returns null for a blank frame (an invisible player), even though VRAM matches', () => {
 		const w = world();
 		w.put(frameAddr(4), new Uint8Array(512));
