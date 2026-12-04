@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerState } from '../game/player-state';
-import {
-	interpolate,
-	partnerScreenPos,
-	PLAYER_ANCHOR,
-	PresencePublisher,
-	PUBLISH_MIN_MS
-} from './presence';
+import { partnerScreenPos, PLAYER_ANCHOR, PresencePublisher, PUBLISH_MIN_MS } from './presence';
 
 const at = (x: number, y = 9, over: Partial<PlayerState> = {}): PlayerState => ({
 	mapGroup: 3,
@@ -53,25 +47,6 @@ describe('PresencePublisher', () => {
 		p.reset();
 		p.offer(at(1), 1);
 		expect(sent).toEqual([1, 1]);
-	});
-});
-
-describe('interpolate', () => {
-	it('is halfway at stepMs/2 and clamps at the target', () => {
-		const prev = { state: at(10), atMs: 0 };
-		const cur = { state: at(11), atMs: 1000 };
-		expect(interpolate(prev, cur, 1000 + 100, 200)).toEqual({ x: 10.5, y: 9 });
-		expect(interpolate(prev, cur, 5000, 200)).toEqual({ x: 11, y: 9 });
-		expect(interpolate(null, cur, 1000)).toEqual({ x: 11, y: 9 });
-	});
-
-	it('jumps when the partner warped (another map or more than one tile)', () => {
-		const cur = { state: at(30), atMs: 0 };
-		expect(interpolate({ state: at(10), atMs: 0 }, cur, 10)).toEqual({ x: 30, y: 9 });
-		expect(interpolate({ state: at(29, 9, { mapNum: 2 }), atMs: 0 }, cur, 10)).toEqual({
-			x: 30,
-			y: 9
-		});
 	});
 });
 

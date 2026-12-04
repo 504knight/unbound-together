@@ -34,7 +34,9 @@ type PlayerStateUpdate struct {
 	Frame    uint32                 `protobuf:"varint,7,opt,name=frame,proto3" json:"frame,omitempty"`
 	// The sender's current overworld sprite as ROM addresses (ADR 0003). The receiver reads
 	// the pixels from its own ROM: rooms require the same ROM SHA-1. Absent from older clients.
-	Sprite        *OverworldSprite `protobuf:"bytes,8,opt,name=sprite,proto3" json:"sprite,omitempty"`
+	Sprite *OverworldSprite `protobuf:"bytes,8,opt,name=sprite,proto3" json:"sprite,omitempty"`
+	// Game frames per tile of the step in progress; 0 when unknown (ADR 0004).
+	StepFrames    uint32 `protobuf:"varint,9,opt,name=step_frames,json=stepFrames,proto3" json:"step_frames,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -125,15 +127,25 @@ func (x *PlayerStateUpdate) GetSprite() *OverworldSprite {
 	return nil
 }
 
+func (x *PlayerStateUpdate) GetStepFrames() uint32 {
+	if x != nil {
+		return x.StepFrames
+	}
+	return 0
+}
+
 // Untrusted: the receiver validates every field. Pixels come from the receiver's own ROM;
 // colors are the sender's 16 palette colours (BGR555, 32 bytes), which players customise.
 type OverworldSprite struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tiles         uint32                 `protobuf:"varint,1,opt,name=tiles,proto3" json:"tiles,omitempty"`
-	Width         uint32                 `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
-	Height        uint32                 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
-	HFlip         bool                   `protobuf:"varint,5,opt,name=h_flip,json=hFlip,proto3" json:"h_flip,omitempty"`
-	Colors        []byte                 `protobuf:"bytes,6,opt,name=colors,proto3" json:"colors,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Tiles  uint32                 `protobuf:"varint,1,opt,name=tiles,proto3" json:"tiles,omitempty"`
+	Width  uint32                 `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
+	Height uint32                 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
+	HFlip  bool                   `protobuf:"varint,5,opt,name=h_flip,json=hFlip,proto3" json:"h_flip,omitempty"`
+	Colors []byte                 `protobuf:"bytes,6,opt,name=colors,proto3" json:"colors,omitempty"`
+	// ROM addresses of the sprite's animation and image tables (ADR 0004).
+	Anims         uint32 `protobuf:"varint,7,opt,name=anims,proto3" json:"anims,omitempty"`
+	Images        uint32 `protobuf:"varint,8,opt,name=images,proto3" json:"images,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,12 +215,26 @@ func (x *OverworldSprite) GetColors() []byte {
 	return nil
 }
 
+func (x *OverworldSprite) GetAnims() uint32 {
+	if x != nil {
+		return x.Anims
+	}
+	return 0
+}
+
+func (x *OverworldSprite) GetImages() uint32 {
+	if x != nil {
+		return x.Images
+	}
+	return 0
+}
+
 var File_unbound_v1_overworld_proto protoreflect.FileDescriptor
 
 const file_unbound_v1_overworld_proto_rawDesc = "" +
 	"\n" +
 	"\x1aunbound/v1/overworld.proto\x12\n" +
-	"unbound.v1\"\xe4\x01\n" +
+	"unbound.v1\"\x85\x02\n" +
 	"\x11PlayerStateUpdate\x12\x1b\n" +
 	"\tmap_group\x18\x01 \x01(\rR\bmapGroup\x12\x17\n" +
 	"\amap_num\x18\x02 \x01(\rR\x06mapNum\x12\f\n" +
@@ -217,13 +243,17 @@ const file_unbound_v1_overworld_proto_rawDesc = "" +
 	"\x06facing\x18\x05 \x01(\rR\x06facing\x12\x1a\n" +
 	"\bmovement\x18\x06 \x01(\rR\bmovement\x12\x14\n" +
 	"\x05frame\x18\a \x01(\rR\x05frame\x123\n" +
-	"\x06sprite\x18\b \x01(\v2\x1b.unbound.v1.OverworldSpriteR\x06sprite\"\x8a\x01\n" +
+	"\x06sprite\x18\b \x01(\v2\x1b.unbound.v1.OverworldSpriteR\x06sprite\x12\x1f\n" +
+	"\vstep_frames\x18\t \x01(\rR\n" +
+	"stepFrames\"\xb8\x01\n" +
 	"\x0fOverworldSprite\x12\x14\n" +
 	"\x05tiles\x18\x01 \x01(\rR\x05tiles\x12\x14\n" +
 	"\x05width\x18\x03 \x01(\rR\x05width\x12\x16\n" +
 	"\x06height\x18\x04 \x01(\rR\x06height\x12\x15\n" +
 	"\x06h_flip\x18\x05 \x01(\bR\x05hFlip\x12\x16\n" +
-	"\x06colors\x18\x06 \x01(\fR\x06colorsJ\x04\b\x02\x10\x03b\x06proto3"
+	"\x06colors\x18\x06 \x01(\fR\x06colors\x12\x14\n" +
+	"\x05anims\x18\a \x01(\rR\x05anims\x12\x16\n" +
+	"\x06images\x18\b \x01(\rR\x06imagesJ\x04\b\x02\x10\x03b\x06proto3"
 
 var (
 	file_unbound_v1_overworld_proto_rawDescOnce sync.Once

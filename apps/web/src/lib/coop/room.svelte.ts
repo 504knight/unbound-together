@@ -3,13 +3,14 @@
  * plain words, and the partner's latest positions for the overlay. Wraps a NetClient.
  */
 import type { CampaignApplier } from '../campaign/applier';
-import { samePlace, type PlayerState } from '../game/player-state';
+import { stepFramesFrom, type PlayerState } from '../game/player-state';
 import { validSpriteRef, type SpriteRef } from '../game/sprite-ref';
 import type { ConnState, NetClient } from '../net/client';
 import type { Envelope } from '../net/codec';
 import type { Member } from '../net/gen/unbound/v1/room_pb';
 import { ErrorCode } from '../net/gen/unbound/v1/session_pb';
-import { interpolate, PresencePublisher, PUBLISH_MIN_MS, STEP_MS, type Timed } from './presence';
+import { PresencePublisher } from './presence';
+import { StepPlayer, type PartnerPose } from './step-player';
 
 export type RoomNet = Pick<
 	NetClient,
@@ -37,8 +38,8 @@ export class RoomController {
 		this.members.find((m) => m.userId !== this.userId) ?? null
 	);
 
-	#prev: Timed | null = null;
-	#cur: Timed | null = null;
+	#latest: PlayerState | null = null;
+	readonly #player = new StepPlayer();
 	#partnerSprite: SpriteRef | null = null;
 	readonly #publisher: PresencePublisher;
 
@@ -110,24 +111,19 @@ export class RoomController {
 		if (this.partner?.online) this.#publisher.offer(s, frame);
 	}
 
-	/** The partner's interpolated tile position, or null if unknown or offline. */
-	partnerAt(nowMs: number): { x: number; y: number; mapGroup: number; mapNum: number } | null {
-		const cur = this.#cur;
-		if (!cur || !this.partner?.online) return null;
-		const prev = this.#prev;
-		const stepMs = prev
-			? Math.min(STEP_MS, Math.max(PUBLISH_MIN_MS, cur.atMs - prev.atMs))
-			: STEP_MS;
-		return {
-			...interpolate(prev, cur, nowMs, stepMs),
-			mapGroup: cur.state.mapGroup,
-			mapNum: cur.state.mapNum
-		};
+	/** Where the partner is drawn now, played back step by step; null if unknown or offline. */
+	partnerAt(nowMs: number): PartnerPose | null {
+		return this.partner?.online ? this.#player.at(nowMs) : null;
+	}
+
+	/** The partner's latest validated state, or null if unknown or offline. */
+	partnerState(): PlayerState | null {
+		return this.partner?.online ? this.#latest : null;
 	}
 
 	/** The partner's current valid sprite, or null to draw the marker. */
 	partnerSprite(): SpriteRef | null {
-		return this.#cur && this.partner?.online ? this.#partnerSprite : null;
+		return this.#latest && this.partner?.online ? this.#partnerSprite : null;
 	}
 
 	#receive(env: Envelope): void {
@@ -160,10 +156,12 @@ export class RoomController {
 				}
 				return;
 			case 'playerState': {
-				const { mapGroup, mapNum, x, y, facing, movement, sprite } = p.value;
+				const { mapGroup, mapNum, x, y, facing, movement, stepFrames, sprite } = p.value;
 				const incoming = sprite
 					? {
 							tiles: sprite.tiles,
+							anims: sprite.anims,
+							images: sprite.images,
 							colors: sprite.colors,
 							width: sprite.width,
 							height: sprite.height,
@@ -173,11 +171,18 @@ export class RoomController {
 				// Untrusted. The sender already covers its own VRAM lag, so an update without a
 				// valid sprite means none: fall back to the marker rather than keep a stale look.
 				this.#partnerSprite = validSpriteRef(incoming) ? incoming : null;
-				const state = { mapGroup, mapNum, x, y, facing, movement };
-				// A sprite-only update (walk frame mid-step) must not restart the interpolation.
-				if (this.#cur && samePlace(state, this.#cur.state)) return;
-				this.#prev = this.#cur;
-				this.#cur = { state, atMs: this.now() };
+				const state = {
+					mapGroup,
+					mapNum,
+					x,
+					y,
+					facing,
+					movement,
+					stepFrames: stepFramesFrom(stepFrames)
+				};
+				// A sprite-only update (walk frame mid-step) queues no step, so it can't disturb one.
+				this.#latest = state;
+				this.#player.push(state, this.now());
 				return;
 			}
 			case 'campaignStatus':
@@ -202,8 +207,8 @@ export class RoomController {
 	}
 
 	#forgetPartner(): void {
-		this.#prev = null;
-		this.#cur = null;
+		this.#latest = null;
+		this.#player.reset();
 		this.#partnerSprite = null;
 	}
 

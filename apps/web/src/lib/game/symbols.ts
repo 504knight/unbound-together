@@ -94,3 +94,26 @@ export const SPRITE_SIZE = 0x44;
 export const OBJ_VRAM = 0x06010000;
 /** OBJ palettes start 0x200 into a palette buffer (16 BG palettes come first). */
 export const OBJ_PALETTE_OFFSET = 0x200;
+
+/** gEventObjects[].movementActionId (ADR 0004). */
+export const EVENT_OBJECT_MOVEMENT_ACTION = 0x1c;
+/** gPlayerAvatar.tileTransitionState: 0 at rest (ADR 0004). */
+export const AVATAR_TILE_TRANSITION = 0x03;
+/** gPlayerAvatar.flags bit set while running. */
+export const AVATAR_FLAG_DASH = 0x80;
+/** gPlayerAvatar.flags bit set on foot (walking or running), clear on a bike or surfing. */
+export const AVATAR_FLAG_ON_FOOT = 0x01;
+/** Game frames per tile, by movementActionId: walk 16–19, run 61–64 (ADR 0004). */
+export const STEP_FRAMES_BY_ACTION: Readonly<Record<number, number>> = {
+	16: 16,
+	17: 16,
+	18: 16,
+	19: 16,
+	61: 8,
+	62: 8,
+	63: 8,
+	64: 8
+};
+/** First go-animation (facing south) by step speed, for the player's sheet (ADR 0004). */
+export const ANIM_GO_WALK = 4;
+export const ANIM_GO_RUN = 20;

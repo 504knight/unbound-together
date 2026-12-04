@@ -41,8 +41,9 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 - [ ] **Tint the partner at night.** The partner is drawn untinted, so in the evening and at night it is brighter than the scene. Comparing the local player's unfaded and hardware palettes gives the scene's tint (ADR 0003), which could be applied to the partner.
 - [ ] **Layering.** The sprite draws above roofs, tall grass and text boxes, as the marker did. Hiding it while a text box or menu is open would need a reliable signal; `sScriptContext2Enabled` is one candidate.
-- [ ] **A girl's customised look, other hair styles, bikes and surfing are unobserved.** The default boy and one customised boy were checked. If a look's frames are built in RAM, the sender falls back to the marker; check a girl and a bike on the phones.
-- [ ] **Animation is sent at ≤ 10 Hz.** Walking frames change about every 133 ms, so the partner's steps can look choppy. If it shows on the phones, animate the walk on the receiver from movement instead.
+- [ ] **Other hair styles, bikes and surfing are unobserved.** A customised girl and boy passed on the phones (2026-12-04). If a look's frames are built in RAM, the sender falls back to the marker; check a bike and surfing on the phones.
+- [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
+- [ ] **Bike and surf animation.** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables weren't observed on the fixture (ADR 0004).
 
 ## Open questions
 

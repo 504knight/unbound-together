@@ -5,7 +5,12 @@
  */
 import type { Read } from './checks';
 import type { SpriteRef } from './sprite-ref';
-import { candidate, EVENT_OBJECT_SIZE } from './symbols';
+import {
+	candidate,
+	EVENT_OBJECT_MOVEMENT_ACTION,
+	EVENT_OBJECT_SIZE,
+	STEP_FRAMES_BY_ACTION
+} from './symbols';
 
 export interface PlayerState {
 	mapGroup: number;
@@ -17,6 +22,8 @@ export interface PlayerState {
 	facing: number;
 	/** gPlayerAvatar.flags: on foot, bikes, surfing… */
 	movement: number;
+	/** Game frames per tile of the step in progress, 0 when unknown (ADR 0004). */
+	stepFrames?: number;
 	/** The current overworld sprite as ROM addresses (ADR 0003), when it could be checked. */
 	sprite?: SpriteRef;
 }
@@ -40,8 +47,47 @@ export function readPlayerState(read: Read): PlayerState | null {
 		x: view.getInt16(0x10, true),
 		y: view.getInt16(0x12, true),
 		facing: obj[0x18] & 0xf,
-		movement: avatar[0]
+		movement: avatar[0],
+		stepFrames: STEP_FRAMES_BY_ACTION[obj[EVENT_OBJECT_MOVEMENT_ACTION]] ?? 0
 	};
+}
+
+/** Untrusted stepFrames from the partner: an integer 1–64, else 0 (unknown). */
+export function stepFramesFrom(v: unknown): number {
+	return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 64 ? v : 0;
+}
+
+const TIMED_SPEEDS = [2, 4, 8, 16, 32];
+/** A gap longer than this many frames included standing still: it says nothing about speed. */
+const MAX_TIMED_GAP = 40;
+
+/**
+ * Fills in stepFrames for movement the action table doesn't know (bikes, surfing): the
+ * time between the last two tile changes, rounded to a game speed.
+ */
+export class StepTimer {
+	#last: PlayerState | null = null;
+	#changedAt = -Infinity;
+	#timed = 0;
+
+	stamp(s: PlayerState, nowMs: number): number {
+		const prev = this.#last;
+		if (prev && (prev.x !== s.x || prev.y !== s.y || prev.mapNum !== s.mapNum)) {
+			const frames = ((nowMs - this.#changedAt) * 60) / 1000;
+			const oneStep =
+				prev.mapGroup === s.mapGroup &&
+				prev.mapNum === s.mapNum &&
+				Math.abs(prev.x - s.x) + Math.abs(prev.y - s.y) === 1;
+			if (oneStep && frames <= MAX_TIMED_GAP) {
+				this.#timed = TIMED_SPEEDS.reduce((best, v) =>
+					Math.abs(Math.log(frames / v)) < Math.abs(Math.log(frames / best)) ? v : best
+				);
+			}
+			this.#changedAt = nowMs;
+		}
+		this.#last = s;
+		return s.stepFrames || this.#timed;
+	}
 }
 
 /** Same map, tile, facing and movement; ignores the sprite. Drives interpolation. */
@@ -70,6 +116,8 @@ function sameSprite(a: SpriteRef | undefined, b: SpriteRef | undefined): boolean
 		a.colors.every((v, i) => v === b.colors[i]) &&
 		a.width === b.width &&
 		a.height === b.height &&
-		a.hFlip === b.hFlip
+		a.hFlip === b.hFlip &&
+		a.anims === b.anims &&
+		a.images === b.images
 	);
 }

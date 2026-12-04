@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_overworld: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSKrAQoRUGxheWVyU3RhdGVVcGRhdGUSEQoJbWFwX2dyb3VwGAEgASgNEg8KB21hcF9udW0YAiABKA0SCQoBeBgDIAEoBRIJCgF5GAQgASgFEg4KBmZhY2luZxgFIAEoDRIQCghtb3ZlbWVudBgGIAEoDRINCgVmcmFtZRgHIAEoDRIrCgZzcHJpdGUYCCABKAsyGy51bmJvdW5kLnYxLk92ZXJ3b3JsZFNwcml0ZSJlCg9PdmVyd29ybGRTcHJpdGUSDQoFdGlsZXMYASABKA0SDQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgNEg4KBmhfZmxpcBgFIAEoCBIOCgZjb2xvcnMYBiABKAxKBAgCEANiBnByb3RvMw'
+		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSLAAQoRUGxheWVyU3RhdGVVcGRhdGUSEQoJbWFwX2dyb3VwGAEgASgNEg8KB21hcF9udW0YAiABKA0SCQoBeBgDIAEoBRIJCgF5GAQgASgFEg4KBmZhY2luZxgFIAEoDRIQCghtb3ZlbWVudBgGIAEoDRINCgVmcmFtZRgHIAEoDRIrCgZzcHJpdGUYCCABKAsyGy51bmJvdW5kLnYxLk92ZXJ3b3JsZFNwcml0ZRITCgtzdGVwX2ZyYW1lcxgJIAEoDSKEAQoPT3ZlcndvcmxkU3ByaXRlEg0KBXRpbGVzGAEgASgNEg0KBXdpZHRoGAMgASgNEg4KBmhlaWdodBgEIAEoDRIOCgZoX2ZsaXAYBSABKAgSDgoGY29sb3JzGAYgASgMEg0KBWFuaW1zGAcgASgNEg4KBmltYWdlcxgIIAEoDUoECAIQA2IGcHJvdG8z'
 	);
 
 /**
@@ -64,6 +64,13 @@ export type PlayerStateUpdate = Message<'unbound.v1.PlayerStateUpdate'> & {
 	 * @generated from field: unbound.v1.OverworldSprite sprite = 8;
 	 */
 	sprite?: OverworldSprite | undefined;
+
+	/**
+	 * Game frames per tile of the step in progress; 0 when unknown (ADR 0004).
+	 *
+	 * @generated from field: uint32 step_frames = 9;
+	 */
+	stepFrames: number;
 };
 
 /**
@@ -105,6 +112,18 @@ export type OverworldSprite = Message<'unbound.v1.OverworldSprite'> & {
 	 * @generated from field: bytes colors = 6;
 	 */
 	colors: Uint8Array;
+
+	/**
+	 * ROM addresses of the sprite's animation and image tables (ADR 0004).
+	 *
+	 * @generated from field: uint32 anims = 7;
+	 */
+	anims: number;
+
+	/**
+	 * @generated from field: uint32 images = 8;
+	 */
+	images: number;
 };
 
 /**

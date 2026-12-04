@@ -15,6 +15,8 @@ message PlayerStateUpdate {
   // The sender's current overworld sprite as ROM addresses (ADR 0003). The receiver reads
   // the pixels from its own ROM: rooms require the same ROM SHA-1. Absent from older clients.
   OverworldSprite sprite = 8;
+  // Game frames per tile of the step in progress; 0 when unknown (ADR 0004).
+  uint32 step_frames = 9;
 }
 
 // Untrusted: the receiver validates every field. Pixels come from the receiver's own ROM;
@@ -26,4 +28,7 @@ message OverworldSprite {
   uint32 height = 4;
   bool h_flip = 5;
   bytes colors = 6;
+  // ROM addresses of the sprite's animation and image tables (ADR 0004).
+  uint32 anims = 7;
+  uint32 images = 8;
 }

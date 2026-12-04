@@ -116,14 +116,25 @@ Production builds apply no gym recipe yet (they are unverified), so a phone shou
 | Lock one phone, emit `gym:2`, unlock: the menu shows "Shared progress: 0 of 2" | |
 | Save in the game while in a room with the partner's marker showing: no freeze, and Menu → Backups lists the save | |
 
-### Partner sprite check (pending)
+### Partner sprite check (2026-12-04)
 
 Run the server as in Option A (the Phase 3 command above also works). Both phones in one room, on the same map.
 
 | Check | Result |
 |---|---|
-| Each phone shows the other player as their trainer sprite (not the blue dot), feet on the right tile | |
-| Walking, running and turning: the partner faces and steps the right way, smoothly enough | |
-| On a bike, or with a different character look (if available): the partner's look is right | |
-| In the evening or at night (device clock): the partner still shows, untinted (known limit) | |
+| Each phone shows the other player as their trainer sprite (not the blue dot), feet on the right tile | **Pass**: a customised girl and a customised boy, each as customised |
+| Walking, running and turning: the partner faces and steps the right way, smoothly enough | **Partly**: "decent, but not completely smooth". Reworked by the smooth-movement change; recheck below |
+| On a bike, or with a different character look (if available): the partner's look is right | Looks: pass (above). Bike: not tested |
+| In the evening or at night (device clock): the partner still shows, untinted (known limit) | Not tested |
+
+### Smooth movement check (pending)
+
+Same setup. Watch the partner while they walk, run and stop; then walk and run past them while they stand still.
+
+| Check | Result |
+|---|---|
+| Partner walking and running looks as smooth as your own player: even speed, legs moving every step, no hitches | |
+| Running past a standing partner: the partner stays on its tile and doesn't slide against the map | |
+| Partner stops on the right tile and faces the way they last turned | |
+| On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit) | |
 
