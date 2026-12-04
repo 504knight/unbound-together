@@ -1,6 +1,7 @@
 # ADR 0002: How the partner is drawn in the overworld
 
 - **Status:** accepted pending owner review. Phase 2B Task 8, 2026-12-04.
+- **Update (2026-12-04):** the overlay now draws the partner's own sprite, decoded from each player's own ROM, instead of the marker. See [ADR 0003](0003-partner-sprite-source.md). The marker remains as the fallback. The native in-game object below is still not adopted.
 - **Evidence:** the experiment below (desktop Chrome, stepped emulator, `overworld.state`) and [`docs/research/address-verification.md`](../research/address-verification.md) (overworld symbols).
 
 ## Decision: **keep the overlay**

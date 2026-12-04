@@ -114,3 +114,14 @@ Production builds apply no gym recipe yet (they are unverified), so a phone shou
 | Lock one phone, emit `gym:2`, unlock: the menu shows "Shared progress: 0 of 2" | |
 | Save in the game while in a room with the partner's marker showing: no freeze, and Menu → Backups lists the save | |
 
+### Partner sprite check (pending)
+
+Both phones in one room, on the same map.
+
+| Check | Result |
+|---|---|
+| Each phone shows the other player as their trainer sprite (not the blue dot), feet on the right tile | |
+| Walking, running and turning: the partner faces and steps the right way, smoothly enough | |
+| On a bike, or with a different character look (if available): the partner's look is right | |
+| In the evening or at night (device clock): the partner still shows, untinted (known limit) | |
+
