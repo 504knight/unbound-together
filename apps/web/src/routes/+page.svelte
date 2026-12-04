@@ -278,7 +278,9 @@
 		Object.assign(globalThis, {
 			__utDevBoot: async () =>
 				installAndPlay(new Uint8Array(await (await fetch('/__dev/rom')).arrayBuffer())),
-			__utCore: () => core
+			__utCore: () => core,
+			__utRoom: () => room,
+			__utRomSha1: UNBOUND_2_1_1_1.sha1
 		});
 	}
 </script>
