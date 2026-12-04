@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package unbound.v1;
+
+import "unbound/v1/overworld.proto";
+import "unbound/v1/room.proto";
+import "unbound/v1/session.proto";
+
+// Every WebSocket frame is one binary Envelope.
+message Envelope {
+  // Major protocol version; the server rejects anything but 1 in Hello.
+  uint32 protocol_version = 1;
+  // Sender's sequence number for reliable messages (0 for droppable ones).
+  uint64 seq = 2;
+  // Highest seq received from the peer.
+  uint64 ack = 3;
+  int64 sent_at_ms = 4;
+  oneof payload {
+    Hello hello = 10;
+    HelloAck hello_ack = 11;
+    SessionResume session_resume = 12;
+    ResumeAck resume_ack = 13;
+    Ping ping = 14;
+    Pong pong = 15;
+    Error error = 16;
+    RoomCreate room_create = 20;
+    RoomJoin room_join = 21;
+    RoomLeave room_leave = 22;
+    RoomState room_state = 23;
+    MemberPresence member_presence = 24;
+    PlayerStateUpdate player_state = 30;
+  }
+}

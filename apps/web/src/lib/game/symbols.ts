@@ -7,10 +7,15 @@ export interface Candidate {
 	name: string;
 	address: number;
 	size: number;
-	source: 'CFRU BPRE.ld';
+	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h';
 }
 
-const c = (name: string, address: number, size: number): Candidate => ({ name, address, size, source: 'CFRU BPRE.ld' });
+const c = (name: string, address: number, size: number, source: Candidate['source'] = 'CFRU BPRE.ld'): Candidate => ({
+	name,
+	address,
+	size,
+	source
+});
 
 export const CANDIDATES = [
 	c('gPlayerPartyCount', 0x2024029, 1),
@@ -28,7 +33,11 @@ export const CANDIDATES = [
 	c('gBattleMons', 0x2023be4, 4 * 0x58),
 	c('gBattleMainFunc', 0x3004f84, 4),
 	c('gLeveledUpInBattle', 0x3004fd4, 1),
-	c('gBattlerControllerFuncs', 0x3004fe0, 16)
+	c('gBattlerControllerFuncs', 0x3004fe0, 16),
+	c('gPlayerAvatar', 0x2037078, 0x24, 'CFRU include/global.fieldmap.h'),
+	c('gEventObjects', 0x2036e38, 16 * 0x24),
+	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
+	c('gSpriteCoordOffsetY', 0x2021bca, 2)
 ] as const satisfies readonly Candidate[];
 
 export type CandidateName = (typeof CANDIDATES)[number]['name'];
@@ -64,3 +73,5 @@ export function codeAnchor(name: CodeAnchorName): number {
 
 /** struct BattlePokemon (CFRU include/battle.h): species is the first u16. */
 export const BATTLE_MON_SIZE = 0x58;
+/** sizeof(struct EventObject) (CFRU include/global.fieldmap.h). */
+export const EVENT_OBJECT_SIZE = 0x24;

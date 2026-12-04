@@ -63,6 +63,27 @@ Item 5 done. The decision is [ADR 0001](../adr/0001-coop-battle-mechanism.md); e
   - The guest waits while the host chooses: ship a turn banner now, consider parallel choosing later.
 - **Carried into Plan B:** test the lockstep over a real network. The manual battle averaged 24 fps on one machine, cause undiagnosed.
 
+### Plan B outcome (2026-12-04): items 3–4 done; exit criterion pending the owner's two-device check
+
+- **Protocol v1** ([`docs/protocol/v1.md`](../protocol/v1.md)): one binary protobuf `Envelope` per WebSocket frame; the generated Go and TypeScript are committed, and a golden byte test pins both to the same encoding.
+- **Go service** (`/ws`), in memory until Phase 3:
+  - sessions with 256-bit tokens (hashes only) and a 2-minute resume grace that replays missed messages from a 256-entry ring;
+  - rooms of exactly 2 with the same ROM SHA-1, joined by a 6-character invite code;
+  - partner-only presence relay;
+  - pings, a 30 s idle timeout, and rate limits of 20/s for presence and 5/s for the rest, with sustained 3× abuse closing the socket.
+- **Client:**
+  - `NetClient` reconnects with 0.5–8 s backoff and resumes. A failed resume, a server restart, or 2 minutes without the server shows "Room closed", and play continues solo.
+  - Presence is sent on change at most every 100 ms and interpolated.
+  - The overworld reader (`readPlayerState`) is verified in the probe: map, tile and facing codes.
+- **Partner rendering:** an overlay marker on the partner's tile, or "{name} is on another map". [ADR 0002](../adr/0002-partner-rendering.md) keeps the overlay: a cloned event object can be drawn with memory writes, but it is solid and may be saved.
+- **Desktop check (two Chrome windows):**
+  - create and join, with both members online;
+  - the partner shown on its exact tile;
+  - the other-map message;
+  - a server restart giving "Room closed" in about 3.5 s, with both games still running.
+- **Exit criterion:** two phones seeing each other move. See [`docs/testing/iphone.md`](../testing/iphone.md) (Phase 2B).
+- **Still open:** lockstep over a real network moves to Phase 4, which needs a battle relay on the server first.
+
 ## Phase 3: Saves + shared campaign (≈2–3 weeks)
 
 Postgres schema, campaign event log, idempotent events, acks, catch-up sync, recipe engine with safe-point application, gym recipes (8 badges) derived and tested from save fixtures. Tests: duplicate events, version ordering, offline catch-up.

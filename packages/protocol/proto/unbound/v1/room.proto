@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package unbound.v1;
+
+message RoomCreate {}
+
+message RoomJoin {
+  string invite_code = 1;
+}
+
+message RoomLeave {}
+
+message Member {
+  string session_id = 1;
+  string display_name = 2;
+  bool online = 3;
+}
+
+// Full room snapshot, sent after create/join/leave/resume.
+message RoomState {
+  string room_id = 1;
+  string invite_code = 2;
+  repeated Member members = 3;
+}
+
+message MemberPresence {
+  string session_id = 1;
+  bool online = 2;
+}

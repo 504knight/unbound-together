@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package unbound.v1;
+
+// The sender's overworld position. Sent on change, at most 10 Hz; latest wins and
+// the server may drop it. Cosmetic only: it never changes either player's save.
+message PlayerStateUpdate {
+  uint32 map_group = 1;
+  uint32 map_num = 2;
+  int32 x = 3;
+  int32 y = 4;
+  uint32 facing = 5;
+  uint32 movement = 6;
+  uint32 frame = 7;
+}

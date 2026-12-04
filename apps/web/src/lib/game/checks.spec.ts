@@ -7,6 +7,7 @@ import {
 	checkInBattleLoop,
 	checkMainCounter,
 	checkParty,
+	checkPlayerStep,
 	checkSaveBlockPointers,
 	type Read
 } from './checks';
@@ -126,5 +127,19 @@ describe('battle checks', () => {
 		const bad = fakeBus({ ...base, 0x2023be4: u16(25) });
 		expect(checkBattleMons(ok, 'battle')[0].pass).toBe(true);
 		expect(checkBattleMons(bad, 'battle')[0].pass).toBe(false);
+	});
+});
+
+describe('checkPlayerStep', () => {
+	const before = { mapGroup: 3, mapNum: 1, x: 12, y: 9, facing: 1, movement: 1 };
+	it('passes when holding Right moved the player east on the same map and turned it east', () => {
+		expect(checkPlayerStep(before, { ...before, x: 13, facing: 4 }, 'overworld').pass).toBe(true);
+	});
+	it('fails when the player did not move, moved off-axis, changed map or faces elsewhere', () => {
+		expect(checkPlayerStep(before, { ...before, facing: 4 }, 'overworld').pass).toBe(false);
+		expect(checkPlayerStep(before, { ...before, x: 13, y: 10, facing: 4 }, 'overworld').pass).toBe(false);
+		expect(checkPlayerStep(before, { ...before, x: 13, mapNum: 2, facing: 4 }, 'overworld').pass).toBe(false);
+		expect(checkPlayerStep(before, { ...before, x: 13, facing: 3 }, 'overworld').pass).toBe(false);
+		expect(checkPlayerStep(before, null, 'overworld').pass).toBe(false);
 	});
 });

@@ -1,0 +1,380 @@
+// Package gateway is the WebSocket endpoint: one binary protobuf Envelope per frame
+// (docs/protocol/v1.md). It authenticates, keeps sessions resumable, enforces rate
+// limits and relays room and presence messages between the two members of a room.
+package gateway
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/proto"
+
+	pb "unbound-together/server/internal/pb/unbound/v1"
+	"unbound-together/server/internal/room"
+	"unbound-together/server/internal/session"
+)
+
+const (
+	ProtocolMajor = 1
+	// IdleTimeout closes a connection that sent nothing (clients ping every 10 s).
+	IdleTimeout = 30 * time.Second
+	ReadLimit   = 64 << 10
+	// Room for a full resume replay plus live traffic.
+	sendQueue = session.RingSize + 64
+)
+
+// Rate classes: presence, and everything else. abuseFactor × the limit, sustained
+// for abuseWindow, closes the connection.
+const (
+	presenceRate, presenceBurst = 20, 20
+	otherRate, otherBurst       = 5, 10
+	abuseFactor                 = 3
+	abuseWindow                 = 5
+)
+
+type Gateway struct {
+	log      *slog.Logger
+	sessions *session.Store
+	rooms    *room.Rooms
+	now      func() time.Time
+	origins  []string
+
+	mu    sync.Mutex
+	conns map[string]*conn // by session ID
+	// sendMu serialises everything that numbers or orders reliable messages: Ring.Push plus
+	// enqueue, a resume's replay, and switching a session between connections. Holding it
+	// across a resume means no live message can overtake the replay or fall between them.
+	sendMu sync.Mutex
+}
+
+type conn struct {
+	ws   *websocket.Conn
+	sess *session.Session
+	out  chan []byte
+	done chan struct{}
+	once sync.Once
+}
+
+// close never blocks: the close handshake waits up to 5 s on a half-open socket, so it
+// runs in the background.
+func (c *conn) close(code websocket.StatusCode, reason string) {
+	c.once.Do(func() {
+		close(c.done)
+		go c.ws.Close(code, reason)
+	})
+}
+
+// New returns the /ws handler. origins are extra allowed Origin host patterns
+// (same-origin is always allowed), e.g. a LAN address for phone testing.
+func New(log *slog.Logger, sessions *session.Store, rooms *room.Rooms, now func() time.Time, origins []string) *Gateway {
+	return &Gateway{log: log, sessions: sessions, rooms: rooms, now: now, origins: origins, conns: map[string]*conn{}}
+}
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: g.origins})
+	if err != nil {
+		return // Accept already wrote the HTTP error
+	}
+	ws.SetReadLimit(ReadLimit)
+	ctx := r.Context()
+
+	first, err := g.read(ctx, ws)
+	if err != nil {
+		ws.CloseNow()
+		return
+	}
+	c, err := g.authenticate(ctx, ws, first)
+	if err != nil {
+		return
+	}
+	defer g.disconnect(c)
+	go g.writeLoop(ctx, c)
+
+	presence := NewBucket(presenceRate, presenceBurst, g.now)
+	other := NewBucket(otherRate, otherBurst, g.now)
+	presenceAbuse := NewBucket(abuseFactor*presenceRate, abuseFactor*presenceRate*abuseWindow, g.now)
+	otherAbuse := NewBucket(abuseFactor*otherRate, abuseFactor*otherRate*abuseWindow, g.now)
+	var lastLimited time.Time
+
+	for {
+		env, err := g.read(ctx, ws)
+		if err != nil {
+			return
+		}
+		limit, abuse := other, otherAbuse
+		if env.GetPlayerState() != nil {
+			limit, abuse = presence, presenceAbuse
+		}
+		if !abuse.Allow() {
+			c.close(websocket.StatusPolicyViolation, "rate limit")
+			return
+		}
+		if !limit.Allow() {
+			if g.now().Sub(lastLimited) >= time.Second {
+				lastLimited = g.now()
+				g.sendError(c, pb.ErrorCode_ERROR_CODE_RATE_LIMITED, "slow down")
+			}
+			continue
+		}
+		g.dispatch(c, env)
+	}
+}
+
+// read returns the next envelope, waiting at most IdleTimeout.
+func (g *Gateway) read(ctx context.Context, ws *websocket.Conn) (*pb.Envelope, error) {
+	ctx, cancel := context.WithTimeout(ctx, IdleTimeout)
+	defer cancel()
+	typ, b, err := ws.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	env := &pb.Envelope{}
+	if typ != websocket.MessageBinary || proto.Unmarshal(b, env) != nil {
+		return &pb.Envelope{}, nil // dispatch answers BAD_MESSAGE
+	}
+	return env, nil
+}
+
+// authenticate handles the first message: Hello (new session) or SessionResume.
+func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.Envelope) (*conn, error) {
+	reject := func(code pb.ErrorCode, msg string) error {
+		writeNow(ctx, ws, &pb.Envelope{ProtocolVersion: ProtocolMajor, Payload: &pb.Envelope_Error{Error: &pb.Error{Code: code, Message: msg}}})
+		ws.Close(websocket.StatusPolicyViolation, msg)
+		return errors.New(msg)
+	}
+	switch {
+	case env.GetHello() == nil && env.GetSessionResume() == nil:
+		return nil, reject(pb.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "send Hello first")
+	case env.ProtocolVersion != ProtocolMajor:
+		return nil, reject(pb.ErrorCode_ERROR_CODE_BAD_VERSION, "unsupported protocol version")
+	}
+
+	if h := env.GetHello(); h != nil {
+		sess, token, resume, err := g.sessions.Create(h.DisplayName, h.RomSha1)
+		if err != nil {
+			return nil, reject(pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, err.Error())
+		}
+		c := g.register(ws, sess)
+		g.sendReliable(sess.ID, &pb.Envelope{Payload: &pb.Envelope_HelloAck{HelloAck: &pb.HelloAck{
+			SessionId: sess.ID, SessionToken: token, ResumeToken: resume}}})
+		return c, nil
+	}
+
+	res := env.GetSessionResume()
+	g.sendMu.Lock()
+	sess, missed, err := g.sessions.Resume(res.ResumeToken, res.LastSeq)
+	if err != nil {
+		g.sendMu.Unlock()
+		if errors.Is(err, session.ErrResumeExpired) {
+			return nil, reject(pb.ErrorCode_ERROR_CODE_RESUME_EXPIRED, "session expired; join the room again")
+		}
+		return nil, reject(pb.ErrorCode_ERROR_CODE_UNAUTHENTICATED, "unknown session")
+	}
+	c := g.register(ws, sess)
+	var from uint64
+	if len(missed) > 0 {
+		from = missed[0].Seq
+	}
+	g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_ResumeAck{ResumeAck: &pb.ResumeAck{ReplayedFrom: from}}}, g.now()), true)
+	for _, m := range missed {
+		g.enqueue(c, m, true)
+	}
+	notify := g.rooms.SetOnline(sess.ID, true)
+	g.sendMu.Unlock()
+	for _, id := range notify {
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: sess.ID, Online: true}}})
+	}
+	return c, nil
+}
+
+func (g *Gateway) register(ws *websocket.Conn, sess *session.Session) *conn {
+	c := &conn{ws: ws, sess: sess, out: make(chan []byte, sendQueue), done: make(chan struct{})}
+	g.mu.Lock()
+	old := g.conns[sess.ID]
+	g.conns[sess.ID] = c
+	g.mu.Unlock()
+	if old != nil {
+		old.close(websocket.StatusGoingAway, "replaced by a newer connection")
+	}
+	return c
+}
+
+func (g *Gateway) disconnect(c *conn) {
+	c.close(websocket.StatusNormalClosure, "")
+	// Under sendMu, so a resume can't slip in between the check and marking the session
+	// offline (which would leave a live session marked offline and swept 2 minutes later).
+	g.sendMu.Lock()
+	g.mu.Lock()
+	current := g.conns[c.sess.ID] == c
+	if current {
+		delete(g.conns, c.sess.ID)
+	}
+	g.mu.Unlock()
+	var notify []string
+	if current {
+		g.sessions.Disconnected(c.sess.ID)
+		notify = g.rooms.SetOnline(c.sess.ID, false)
+	}
+	g.sendMu.Unlock()
+	for _, id := range notify {
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: c.sess.ID, Online: false}}})
+	}
+}
+
+func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
+	id := c.sess.ID
+	switch p := env.Payload.(type) {
+	case *pb.Envelope_Ping:
+		g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Pong{Pong: &pb.Pong{ClientMs: p.Ping.ClientMs}}}, g.now()), false)
+	case *pb.Envelope_PlayerState:
+		// Droppable and partner-only; a sender with no partner gets nothing back.
+		if partner, ok := g.rooms.Partner(id); ok {
+			if pc := g.connFor(partner); pc != nil {
+				g.enqueue(pc, stamp(&pb.Envelope{SentAtMs: env.SentAtMs, Payload: p}, g.now()), false)
+			}
+		}
+	case *pb.Envelope_RoomCreate:
+		if _, err := g.rooms.Create(c.sess); err != nil {
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not create a room")
+			return
+		}
+		g.broadcastState(id)
+	case *pb.Envelope_RoomJoin:
+		_, err := g.rooms.Join(c.sess, p.RoomJoin.InviteCode)
+		switch {
+		case errors.Is(err, room.ErrNotFound):
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROOM_NOT_FOUND, err.Error())
+		case errors.Is(err, room.ErrFull):
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROOM_FULL, err.Error())
+		case errors.Is(err, room.ErrRomMismatch):
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROM_MISMATCH, err.Error())
+		case err != nil:
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not join")
+		default:
+			g.broadcastState(id)
+		}
+	case *pb.Envelope_RoomLeave:
+		partner, hadPartner := g.rooms.Partner(id)
+		if _, _, inRoom := g.rooms.StateFor(id); !inRoom {
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM, "not in a room")
+			return
+		}
+		g.rooms.Leave(id)
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_RoomState{RoomState: &pb.RoomState{}}})
+		if hadPartner {
+			g.broadcastState(partner)
+		}
+	default:
+		g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "unexpected message")
+	}
+}
+
+// broadcastState sends the current RoomState to every member of sessionID's room.
+func (g *Gateway) broadcastState(sessionID string) {
+	state, ids, ok := g.rooms.StateFor(sessionID)
+	if !ok {
+		return
+	}
+	for _, id := range ids {
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_RoomState{RoomState: proto.Clone(state).(*pb.RoomState)}})
+	}
+}
+
+// sendReliable numbers env in the session's ring (for resume) and sends it if online.
+func (g *Gateway) sendReliable(sessionID string, env *pb.Envelope) {
+	sess, ok := g.sessions.ByID(sessionID)
+	if !ok {
+		return
+	}
+	stamp(env, g.now()) // before Push: ring entries are never written again
+	g.sendMu.Lock()
+	defer g.sendMu.Unlock()
+	sess.Ring.Push(env)
+	if c := g.connFor(sessionID); c != nil {
+		g.enqueue(c, env, true)
+	}
+}
+
+func (g *Gateway) sendError(c *conn, code pb.ErrorCode, msg string) {
+	g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Error{Error: &pb.Error{Code: code, Message: msg}}}, g.now()), false)
+}
+
+func (g *Gateway) connFor(sessionID string) *conn {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.conns[sessionID]
+}
+
+// stamp fills the envelope header the server owns.
+func stamp(env *pb.Envelope, now time.Time) *pb.Envelope {
+	env.ProtocolVersion = ProtocolMajor
+	if env.SentAtMs == 0 {
+		env.SentAtMs = now.UnixMilli()
+	}
+	return env
+}
+
+// enqueue never blocks and never modifies env (ring entries are shared). When the queue is
+// full a droppable message is dropped; a must-deliver one closes the connection instead,
+// and the client resumes from the ring.
+func (g *Gateway) enqueue(c *conn, env *pb.Envelope, mustDeliver bool) {
+	b, err := proto.Marshal(env)
+	if err != nil {
+		g.log.Error("marshal", "err", err)
+		return
+	}
+	select {
+	case c.out <- b:
+	case <-c.done:
+	default:
+		if mustDeliver {
+			c.close(websocket.StatusTryAgainLater, "too slow")
+		}
+	}
+}
+
+func (g *Gateway) writeLoop(ctx context.Context, c *conn) {
+	for {
+		select {
+		case b := <-c.out:
+			wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err := c.ws.Write(wctx, websocket.MessageBinary, b)
+			cancel()
+			if err != nil {
+				c.close(websocket.StatusInternalError, "write failed")
+				return
+			}
+		case <-c.done:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// Sweep drops expired sessions from their rooms and deletes long-empty rooms.
+func (g *Gateway) Sweep() {
+	for _, id := range g.sessions.Sweep() {
+		partner, had := g.rooms.Partner(id)
+		g.rooms.Leave(id)
+		if had {
+			g.broadcastState(partner)
+		}
+	}
+	g.rooms.Sweep()
+}
+
+func writeNow(ctx context.Context, ws *websocket.Conn, env *pb.Envelope) {
+	b, err := proto.Marshal(env)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_ = ws.Write(ctx, websocket.MessageBinary, b)
+}

@@ -12,6 +12,15 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **The `pre.js` bindings call `cwrap` on every call** (patches 0001–0004). Cache the wrapper the way upstream's `saveStateSlot` does. This matters once lockstep calls them every frame.
 - [ ] **The fixture route returns a 500 for a directory named like a fixture** (for example `x.state/`) in `apps/web/vite.config.ts`. Check that it is a file before reading it. Dev only.
 
+## From Plan B (2026-12-04)
+
+- [ ] **Lint drift from earlier phases.** `prettier --check` fails on 26 older files, and `eslint` reports 3 errors (`+page.svelte` `svelte:window` handlers typed `any`; `session.spec.ts` `require-await`). Run `prettier --write` in a commit of its own, and fix the 3 errors.
+- [ ] **A page reload leaves the room.** `NetClient.connect` always starts a new session, so that a second tab can't take over the first one's session. After a reload, the player rejoins with the stored code (the panel prefills it). Phase 3 accounts could resume across reloads.
+- [ ] **Invite codes use `byte % 31`**, a slight bias over 31⁶ codes. Use rejection sampling if codes ever need to be unguessable.
+- [ ] **Overlay smoothness is checked by unit tests only.** The desktop check used still screenshots. Check by eye on the phones that the marker moves smoothly while walking and running.
+- [ ] **Native partner sprite** (ADR 0002): needs a collision-free object and a save-safe path. Revisit after Phase 4 if wanted.
+- [ ] **`gSpriteCoordOffsetX/Y` are unverified** (static references only). They are not used yet.
+
 ## Open questions
 
 - [ ] **`gBattleOutcome` is unverified.** It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.
