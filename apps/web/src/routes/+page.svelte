@@ -122,7 +122,8 @@
 	const stepTimer = new StepTimer();
 	const readSelf = () => {
 		if (mode !== 'playing' || paused) return null;
-		const read = (a: number, n: number) => core.readBytes(a, n);
+		// Cosmetic and every frame: peek, so the audio thread never waits on the core.
+		const read = (a: number, n: number) => core.peekBytes(a, n);
 		const state = readPlayerState(read);
 		if (!state) return null;
 		state.stepFrames = stepTimer.stamp(state, performance.now());
@@ -130,7 +131,7 @@
 		return sprite ? { ...state, sprite } : state;
 	};
 	const inBattle = () =>
-		decodeMain(core.readBytes(candidate('gMain').address, 0x40)).callback2 ===
+		decodeMain(core.peekBytes(candidate('gMain').address, 0x40)).callback2 ===
 		codeAnchor('BattleMainCB2');
 
 	onDestroy(() => {
@@ -359,7 +360,7 @@
 					{room}
 					{readSelf}
 					{inBattle}
-					readMemory={(a: number, n: number) => core.readBytes(a, n)}
+					readMemory={(a: number, n: number) => core.peekBytes(a, n)}
 					emulatorFrame={() => core.frameCount()}
 				/>{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>

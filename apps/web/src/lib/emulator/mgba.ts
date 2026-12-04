@@ -18,6 +18,8 @@ const saveNameFor = (romName: string) => `${SAVES}/${baseName(romName)}.sav`;
 export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	private m: Module | null = null;
 	private romName: string | null = null;
+	/** Where emulated memory lives in the heap, fetched lazily per game (see readBytes). */
+	private regions: { bus: number; heap: number; size: number }[] | null = null;
 	private saveListeners = new Set<(save: Uint8Array) => void>();
 	private readonly flushListeners = new Set<() => void>();
 	private persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -59,6 +61,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 
 	start(name: string): void {
 		this.romName = name;
+		this.regions = null;
 		// Normal play is never stepped. The game thread may not exist yet, in which case
 		// there is nothing to unfreeze; our own flag is what guards stepFrames.
 		if (this.stepped) this.mod.utSetStepped(false);
@@ -92,6 +95,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		// Unload first: a running game writes its own save back to the file when it unloads,
 		// which would overwrite the import.
 		if (this.romName) this.mod.quitGame();
+		this.regions = null;
 		this.mod.FS.writeFile(saveNameFor(name), save);
 		await this.persist();
 		this.start(name);
@@ -118,6 +122,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	dispose(): void {
 		if (this.persistTimer) clearTimeout(this.persistTimer);
 		this.m?.quitGame();
+		this.regions = null;
 		this.m = null;
 	}
 
@@ -126,6 +131,20 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		const bytes = this.mod.utReadBytes(address, length);
 		if (bytes.length !== length) throw new Error('Read failed: no game is running');
 		return bytes;
+	}
+
+	/**
+	 * Reads without pausing the core (see EmulatorDebug.peekBytes). A pausing read blocks
+	 * this thread until the core loop next yields, ~5 ms under load; the browser plays
+	 * audio on this thread, and the overlay's ~20 reads a frame made the sound crackle.
+	 * Anything outside the mapped regions (I/O, mirrors) falls back to readBytes.
+	 */
+	peekBytes(address: number, length: number): Uint8Array {
+		assertMemoryRange(address, length);
+		if (!this.regions?.length) this.regions = this.mod.utMemoryMap();
+		const r = this.regions.find((r) => address >= r.bus && address + length <= r.bus + r.size);
+		if (r) return this.mod.utReadHeap(r.heap + (address - r.bus), length);
+		return this.readBytes(address, length);
 	}
 
 	writeBytes(address: number, data: Uint8Array): void {

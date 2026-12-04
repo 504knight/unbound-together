@@ -137,4 +137,5 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 | Running past a standing partner: the partner stays on its tile and doesn't slide against the map | |
 | Partner stops on the right tile and faces the way they last turned | |
 | On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit) | |
+| Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005) | |
 

@@ -1,0 +1,88 @@
+Unbound Together patch 0006: direct memory map (utMemoryMap/utReadHeap + JS/TS bindings).
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/platform/wasm/main.c b/src/platform/wasm/main.c
+index dcd485d..59afa3d 100644
+--- a/src/platform/wasm/main.c
++++ b/src/platform/wasm/main.c
+@@ -1432,3 +1432,30 @@ EMSCRIPTEN_KEEPALIVE bool utSaveStateSlot(int slot, int flags) {
+ EMSCRIPTEN_KEEPALIVE bool utLoadStateSlot(int slot, int flags) {
+ 	return utStateSlot(slot, flags, false);
+ }
++
++/* ---- Unbound Together: direct memory map (MPL-2.0) ----
++ * Where the emulated EWRAM, IWRAM, palette, VRAM, OAM and ROM live in the WASM heap,
++ * so the page can read them without interrupting the core thread. Each interrupt
++ * blocks the page until the core loop next checks its state (~5 ms), and the SDL
++ * audio callback runs on that same page thread: many reads a frame starve audio.
++ * Direct reads may observe a frame in progress; use them only where that is fine.
++ * out: 6 x {bus address, heap address, size}. Returns the region count, 0 if no game.
++ */
++#include <mgba/internal/gba/gba.h>
++
++EMSCRIPTEN_KEEPALIVE uint32_t utMemoryMap(uint32_t* out) {
++	if (!utCoreReady() || !out || renderer->core->platform(renderer->core) != mPLATFORM_GBA) {
++		return 0;
++	}
++	struct GBA* gba = renderer->core->board;
++	const uint32_t regions[6][3] = {
++		{ GBA_BASE_EWRAM, (uint32_t) (uintptr_t) gba->memory.wram, GBA_SIZE_EWRAM },
++		{ GBA_BASE_IWRAM, (uint32_t) (uintptr_t) gba->memory.iwram, GBA_SIZE_IWRAM },
++		{ GBA_BASE_PALETTE_RAM, (uint32_t) (uintptr_t) gba->video.palette, GBA_SIZE_PALETTE_RAM },
++		{ GBA_BASE_VRAM, (uint32_t) (uintptr_t) gba->video.vram, GBA_SIZE_VRAM },
++		{ GBA_BASE_OAM, (uint32_t) (uintptr_t) gba->video.oam.raw, GBA_SIZE_OAM },
++		{ GBA_BASE_ROM0, (uint32_t) (uintptr_t) gba->memory.rom, (uint32_t) gba->memory.romSize },
++	};
++	memcpy(out, regions, sizeof(regions));
++	return 6;
++}
+diff --git a/src/platform/wasm/mgba.d.ts b/src/platform/wasm/mgba.d.ts
+index c1c5e37..faa16b2 100644
+--- a/src/platform/wasm/mgba.d.ts
++++ b/src/platform/wasm/mgba.d.ts
+@@ -241,6 +241,15 @@ declare namespace mGBA {
+     /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
+     utWriteBytes(address: number, data: Uint8Array): number;
+ 
++    /**
++     * Unbound Together: where EWRAM, IWRAM, palette, VRAM, OAM and ROM live in the heap
++     * (empty when no game is running). Reading them needs no core interrupt.
++     */
++    utMemoryMap(): { bus: number; heap: number; size: number }[];
++
++    /** Unbound Together: copy heap bytes (see utMemoryMap); may observe a frame in progress. */
++    utReadHeap(heapAddress: number, length: number): Uint8Array;
++
+     /** Unbound Together: freeze the game between utStepFrames calls (true) or resume normal play. False if no game thread yet. */
+     utSetStepped(on: boolean): boolean;
+ 
+diff --git a/src/platform/wasm/pre.js b/src/platform/wasm/pre.js
+index 4698f9e..a910d59 100644
+--- a/src/platform/wasm/pre.js
++++ b/src/platform/wasm/pre.js
+@@ -727,3 +727,24 @@ Module.utSetRtcFakeEpoch = (epochMs) => cwrap("utSetRtcFakeEpoch", null, ["numbe
+ // Same default flags as upstream saveStateSlot (0b111111) / loadStateSlot (0b111101).
+ Module.utSaveStateSlot = (slot) => !!cwrap("utSaveStateSlot", "number", ["number", "number"])(slot, 0b111111);
+ Module.utLoadStateSlot = (slot) => !!cwrap("utLoadStateSlot", "number", ["number", "number"])(slot, 0b111101);
++
++// ---- Unbound Together: direct memory map (MPL-2.0) ----
++// Where the emulated memory regions live in the heap ([] if no game), and a copy of
++// heap bytes. No core interrupt: the page never blocks (see utMemoryMap in main.c).
++Module.utMemoryMap = () => {
++  const map = cwrap("utMemoryMap", "number", ["number"]);
++  const ptr = _malloc(6 * 3 * 4);
++  try {
++    const count = map(ptr);
++    const words = HEAPU32.slice(ptr >>> 2, (ptr >>> 2) + count * 3);
++    const regions = [];
++    for (let i = 0; i < count; i++) {
++      regions.push({ bus: words[i * 3], heap: words[i * 3 + 1], size: words[i * 3 + 2] });
++    }
++    return regions;
++  } finally {
++    _free(ptr);
++  }
++};
++
++Module.utReadHeap = (heapAddress, length) => HEAPU8.slice(heapAddress, heapAddress + length);
