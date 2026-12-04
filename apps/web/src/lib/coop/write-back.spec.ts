@@ -30,4 +30,11 @@ describe('writeBack', () => {
 	it('refuses an ambiguous party', () => {
 		expect(() => writeBack([mon(1, 9, 1), mon(1, 9, 2)], [mon(1, 9, 3)])).toThrow(/ambiguous/);
 	});
+
+	it('ignores duplicate slots that no returning Pokémon matches', () => {
+		const junk = mon(0, 0, 5);
+		const out = writeBack([mon(2, 9, 40), junk, junk.slice()], [mon(2, 9, 7)]);
+		expect(out[0][0x56]).toBe(7);
+		expect(out[1]).toEqual(junk);
+	});
 });

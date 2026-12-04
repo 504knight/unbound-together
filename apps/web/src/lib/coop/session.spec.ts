@@ -114,4 +114,15 @@ describe('CoopSession', () => {
 			expect(s.sent.some((m) => m.t === 'end')).toBe(role === 'host');
 		}
 	});
+
+	it('counts checkpoints where both hashes agree', async () => {
+		const a = setup('host');
+		ready(a);
+		for (let f = INPUT_DELAY; f <= HASH_EVERY + INPUT_DELAY; f++) a.session.receive({ t: 'input', frame: f, mask: 0 });
+		for (let i = 0; i < HASH_EVERY; i++) await a.session.tick(0);
+		const local = a.sent.find((m) => m.t === 'hash') as { sha1: string };
+		a.session.receive({ t: 'hash', frame: HASH_EVERY, sha1: local.sha1 });
+		expect(a.session.hashesMatched).toBe(1);
+		expect(a.session.phase).toBe('battling');
+	});
 });

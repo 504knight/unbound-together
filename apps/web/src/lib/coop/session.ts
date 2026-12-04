@@ -34,6 +34,8 @@ export class CoopSession {
 	/** Frame where gBattleOutcome first became non-zero, and party slots 3..5 at that frame. */
 	endFrame = -1;
 	endSlots: Uint8Array[] = [];
+	/** Checkpoints where both tabs' memory hashes agreed. */
+	hashesMatched = 0;
 	#lockstep = new Lockstep(0);
 	#lastSent = -1;
 	#lastRemoteAt = 0;
@@ -138,7 +140,9 @@ export class CoopSession {
 	#compare(frame: number): void {
 		const local = this.#localHashes.get(frame);
 		const remote = this.#remoteHashes.get(frame);
-		if (local && remote && local !== remote) this.#stop('desynced', `Desync at frame ${frame}`);
+		if (!local || !remote) return;
+		if (local === remote) this.hashesMatched++;
+		else this.#stop('desynced', `Desync at frame ${frame}`);
 	}
 
 	#stop(phase: 'desynced' | 'partner-lost', reason: string): void {
