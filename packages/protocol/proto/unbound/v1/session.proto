@@ -8,12 +8,18 @@ message Hello {
   string session_token = 2;
   // SHA-1 of the player's ROM, lowercase hex. The ROM itself never leaves the device.
   string rom_sha1 = 3;
+  // The player's persistent identity, kept on the device. Empty (or unknown) creates a new
+  // player; HelloAck.user_token then carries the new token.
+  string user_token = 4;
 }
 
 message HelloAck {
   string session_id = 1;
   string session_token = 2;
   string resume_token = 3;
+  string user_id = 4;
+  // Set only when a new player was created: store it and send it in every later Hello.
+  string user_token = 5;
 }
 
 // First message on a reconnect within the grace period.

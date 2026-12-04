@@ -85,10 +85,10 @@
 			<button class="text" onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
 		</p>
 		<ul>
-			{#each room.members as m (m.sessionId)}
+			{#each room.members as m (m.userId)}
 				<li>
 					<span class="dot" class:online={m.online} aria-hidden="true"></span>
-					{m.displayName}{m.sessionId === room.sessionId ? ' (you)' : ''}
+					{m.displayName}{m.userId === room.userId ? ' (you)' : ''}
 					<small>{m.online ? 'online' : 'offline'}</small>
 				</li>
 			{/each}

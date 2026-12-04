@@ -1,5 +1,6 @@
-// Package session holds player sessions in memory (Postgres arrives in Phase 3).
-// A session is a display name plus a random 256-bit token; only token hashes are kept.
+// Package session holds connection sessions in memory: one live session per player
+// (users.User), each with a random 256-bit token and resume token; only hashes are kept.
+// Sessions are not durable: a server restart ends them and clients start a new one.
 package session
 
 import (
@@ -32,6 +33,7 @@ var romPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type Session struct {
 	ID          string
+	UserID      string
 	DisplayName string
 	RomSHA1     string
 	// Ring holds this session's reliable server messages for resume.
@@ -49,6 +51,7 @@ type Store struct {
 	byID     map[string]*Session
 	byToken  map[[32]byte]*Session
 	byResume map[[32]byte]*Session
+	byUser   map[string]*Session
 }
 
 func NewStore(now func() time.Time) *Store {
@@ -57,6 +60,7 @@ func NewStore(now func() time.Time) *Store {
 		byID:     map[string]*Session{},
 		byToken:  map[[32]byte]*Session{},
 		byResume: map[[32]byte]*Session{},
+		byUser:   map[string]*Session{},
 	}
 }
 
@@ -70,18 +74,29 @@ func randomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// Create makes a new, connected session and returns its token and resume token.
-func (s *Store) Create(displayName, romSHA1 string) (sess *Session, token, resumeToken string, err error) {
+// Validate checks a Hello's display name and ROM hash and returns the trimmed name.
+func Validate(displayName, romSHA1 string) (string, error) {
 	name := strings.TrimSpace(displayName)
 	if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
-		return nil, "", "", ErrBadName
+		return "", ErrBadName
 	}
 	if !romPattern.MatchString(romSHA1) {
-		return nil, "", "", ErrBadRom
+		return "", ErrBadRom
+	}
+	return name, nil
+}
+
+// Create makes a new, connected session for userID and returns its token and resume
+// token. A user has one session: an older one is removed, so its tokens stop working.
+func (s *Store) Create(userID, displayName, romSHA1 string) (sess *Session, token, resumeToken string, err error) {
+	name, err := Validate(displayName, romSHA1)
+	if err != nil {
+		return nil, "", "", err
 	}
 	token, resumeToken = randomToken(), randomToken()
 	sess = &Session{
 		ID:          randomToken()[:16],
+		UserID:      userID,
 		DisplayName: name,
 		RomSHA1:     romSHA1,
 		Ring:        NewRing(),
@@ -91,6 +106,10 @@ func (s *Store) Create(displayName, romSHA1 string) (sess *Session, token, resum
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if old, ok := s.byUser[userID]; ok {
+		s.removeLocked(old)
+	}
+	s.byUser[userID] = sess
 	s.byID[sess.ID] = sess
 	s.byToken[sess.tokenHash] = sess
 	s.byResume[sess.resumeHash] = sess
@@ -135,7 +154,7 @@ func (s *Store) Disconnected(id string) {
 	}
 }
 
-// Sweep removes sessions offline for longer than ResumeGrace and returns their IDs.
+// Sweep removes sessions offline for longer than ResumeGrace and returns their users' IDs.
 func (s *Store) Sweep() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,7 +162,7 @@ func (s *Store) Sweep() []string {
 	for _, sess := range s.byID {
 		if !sess.online && s.now().Sub(sess.offlineSince) > ResumeGrace {
 			s.removeLocked(sess)
-			removed = append(removed, sess.ID)
+			removed = append(removed, sess.UserID)
 		}
 	}
 	return removed
@@ -153,6 +172,17 @@ func (s *Store) removeLocked(sess *Session) {
 	delete(s.byID, sess.ID)
 	delete(s.byToken, sess.tokenHash)
 	delete(s.byResume, sess.resumeHash)
+	if s.byUser[sess.UserID] == sess {
+		delete(s.byUser, sess.UserID)
+	}
+}
+
+// ByUser is the user's current session.
+func (s *Store) ByUser(userID string) (*Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.byUser[userID]
+	return sess, ok
 }
 
 func (s *Store) ByID(id string) (*Session, bool) {

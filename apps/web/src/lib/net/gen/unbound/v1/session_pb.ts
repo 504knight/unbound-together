@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_session: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chh1bmJvdW5kL3YxL3Nlc3Npb24ucHJvdG8SCnVuYm91bmQudjEiRgoFSGVsbG8SFAoMZGlzcGxheV9uYW1lGAEgASgJEhUKDXNlc3Npb25fdG9rZW4YAiABKAkSEAoIcm9tX3NoYTEYAyABKAkiSwoISGVsbG9BY2sSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1zZXNzaW9uX3Rva2VuGAIgASgJEhQKDHJlc3VtZV90b2tlbhgDIAEoCSI3Cg1TZXNzaW9uUmVzdW1lEhQKDHJlc3VtZV90b2tlbhgBIAEoCRIQCghsYXN0X3NlcRgCIAEoBCIiCglSZXN1bWVBY2sSFQoNcmVwbGF5ZWRfZnJvbRgBIAEoBCIZCgRQaW5nEhEKCWNsaWVudF9tcxgBIAEoAyIZCgRQb25nEhEKCWNsaWVudF9tcxgBIAEoAyI9CgVFcnJvchIjCgRjb2RlGAEgASgOMhUudW5ib3VuZC52MS5FcnJvckNvZGUSDwoHbWVzc2FnZRgCIAEoCSqtAgoJRXJyb3JDb2RlEhoKFkVSUk9SX0NPREVfVU5TUEVDSUZJRUQQABIaChZFUlJPUl9DT0RFX0JBRF9WRVJTSU9OEAESGgoWRVJST1JfQ09ERV9CQURfTUVTU0FHRRACEh4KGkVSUk9SX0NPREVfVU5BVVRIRU5USUNBVEVEEAMSGwoXRVJST1JfQ09ERV9SQVRFX0xJTUlURUQQBBIdChlFUlJPUl9DT0RFX1JPT01fTk9UX0ZPVU5EEAUSGAoURVJST1JfQ09ERV9ST09NX0ZVTEwQBhIbChdFUlJPUl9DT0RFX1JPTV9NSVNNQVRDSBAHEhoKFkVSUk9SX0NPREVfTk9UX0lOX1JPT00QCBIdChlFUlJPUl9DT0RFX1JFU1VNRV9FWFBJUkVEEAliBnByb3RvMw'
+		'Chh1bmJvdW5kL3YxL3Nlc3Npb24ucHJvdG8SCnVuYm91bmQudjEiWgoFSGVsbG8SFAoMZGlzcGxheV9uYW1lGAEgASgJEhUKDXNlc3Npb25fdG9rZW4YAiABKAkSEAoIcm9tX3NoYTEYAyABKAkSEgoKdXNlcl90b2tlbhgEIAEoCSJwCghIZWxsb0FjaxISCgpzZXNzaW9uX2lkGAEgASgJEhUKDXNlc3Npb25fdG9rZW4YAiABKAkSFAoMcmVzdW1lX3Rva2VuGAMgASgJEg8KB3VzZXJfaWQYBCABKAkSEgoKdXNlcl90b2tlbhgFIAEoCSI3Cg1TZXNzaW9uUmVzdW1lEhQKDHJlc3VtZV90b2tlbhgBIAEoCRIQCghsYXN0X3NlcRgCIAEoBCIiCglSZXN1bWVBY2sSFQoNcmVwbGF5ZWRfZnJvbRgBIAEoBCIZCgRQaW5nEhEKCWNsaWVudF9tcxgBIAEoAyIZCgRQb25nEhEKCWNsaWVudF9tcxgBIAEoAyI9CgVFcnJvchIjCgRjb2RlGAEgASgOMhUudW5ib3VuZC52MS5FcnJvckNvZGUSDwoHbWVzc2FnZRgCIAEoCSqtAgoJRXJyb3JDb2RlEhoKFkVSUk9SX0NPREVfVU5TUEVDSUZJRUQQABIaChZFUlJPUl9DT0RFX0JBRF9WRVJTSU9OEAESGgoWRVJST1JfQ09ERV9CQURfTUVTU0FHRRACEh4KGkVSUk9SX0NPREVfVU5BVVRIRU5USUNBVEVEEAMSGwoXRVJST1JfQ09ERV9SQVRFX0xJTUlURUQQBBIdChlFUlJPUl9DT0RFX1JPT01fTk9UX0ZPVU5EEAUSGAoURVJST1JfQ09ERV9ST09NX0ZVTEwQBhIbChdFUlJPUl9DT0RFX1JPTV9NSVNNQVRDSBAHEhoKFkVSUk9SX0NPREVfTk9UX0lOX1JPT00QCBIdChlFUlJPUl9DT0RFX1JFU1VNRV9FWFBJUkVEEAliBnByb3RvMw'
 	);
 
 /**
@@ -37,6 +37,14 @@ export type Hello = Message<'unbound.v1.Hello'> & {
 	 * @generated from field: string rom_sha1 = 3;
 	 */
 	romSha1: string;
+
+	/**
+	 * The player's persistent identity, kept on the device. Empty (or unknown) creates a new
+	 * player; HelloAck.user_token then carries the new token.
+	 *
+	 * @generated from field: string user_token = 4;
+	 */
+	userToken: string;
 };
 
 /**
@@ -63,6 +71,18 @@ export type HelloAck = Message<'unbound.v1.HelloAck'> & {
 	 * @generated from field: string resume_token = 3;
 	 */
 	resumeToken: string;
+
+	/**
+	 * @generated from field: string user_id = 4;
+	 */
+	userId: string;
+
+	/**
+	 * Set only when a new player was created: store it and send it in every later Hello.
+	 *
+	 * @generated from field: string user_token = 5;
+	 */
+	userToken: string;
 };
 
 /**

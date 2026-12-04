@@ -139,7 +139,7 @@ func (*RoomLeave) Descriptor() ([]byte, []int) {
 
 type Member struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	DisplayName   string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	Online        bool                   `protobuf:"varint,3,opt,name=online,proto3" json:"online,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -176,9 +176,9 @@ func (*Member) Descriptor() ([]byte, []int) {
 	return file_unbound_v1_room_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *Member) GetSessionId() string {
+func (x *Member) GetUserId() string {
 	if x != nil {
-		return x.SessionId
+		return x.UserId
 	}
 	return ""
 }
@@ -260,7 +260,7 @@ func (x *RoomState) GetMembers() []*Member {
 
 type MemberPresence struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	Online        bool                   `protobuf:"varint,2,opt,name=online,proto3" json:"online,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -296,9 +296,9 @@ func (*MemberPresence) Descriptor() ([]byte, []int) {
 	return file_unbound_v1_room_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *MemberPresence) GetSessionId() string {
+func (x *MemberPresence) GetUserId() string {
 	if x != nil {
-		return x.SessionId
+		return x.UserId
 	}
 	return ""
 }
@@ -321,20 +321,18 @@ const file_unbound_v1_room_proto_rawDesc = "" +
 	"\bRoomJoin\x12\x1f\n" +
 	"\vinvite_code\x18\x01 \x01(\tR\n" +
 	"inviteCode\"\v\n" +
-	"\tRoomLeave\"b\n" +
-	"\x06Member\x12\x1d\n" +
-	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\tRoomLeave\"\\\n" +
+	"\x06Member\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x16\n" +
 	"\x06online\x18\x03 \x01(\bR\x06online\"s\n" +
 	"\tRoomState\x12\x17\n" +
 	"\aroom_id\x18\x01 \x01(\tR\x06roomId\x12\x1f\n" +
 	"\vinvite_code\x18\x02 \x01(\tR\n" +
 	"inviteCode\x12,\n" +
-	"\amembers\x18\x03 \x03(\v2\x12.unbound.v1.MemberR\amembers\"G\n" +
-	"\x0eMemberPresence\x12\x1d\n" +
-	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
+	"\amembers\x18\x03 \x03(\v2\x12.unbound.v1.MemberR\amembers\"A\n" +
+	"\x0eMemberPresence\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x16\n" +
 	"\x06online\x18\x02 \x01(\bR\x06onlineb\x06proto3"
 
 var (

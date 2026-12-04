@@ -97,7 +97,10 @@ type Hello struct {
 	DisplayName  string                 `protobuf:"bytes,1,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	SessionToken string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
 	// SHA-1 of the player's ROM, lowercase hex. The ROM itself never leaves the device.
-	RomSha1       string `protobuf:"bytes,3,opt,name=rom_sha1,json=romSha1,proto3" json:"rom_sha1,omitempty"`
+	RomSha1 string `protobuf:"bytes,3,opt,name=rom_sha1,json=romSha1,proto3" json:"rom_sha1,omitempty"`
+	// The player's persistent identity, kept on the device. Empty (or unknown) creates a new
+	// player; HelloAck.user_token then carries the new token.
+	UserToken     string `protobuf:"bytes,4,opt,name=user_token,json=userToken,proto3" json:"user_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -153,11 +156,21 @@ func (x *Hello) GetRomSha1() string {
 	return ""
 }
 
+func (x *Hello) GetUserToken() string {
+	if x != nil {
+		return x.UserToken
+	}
+	return ""
+}
+
 type HelloAck struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	SessionToken  string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
-	ResumeToken   string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SessionId    string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	SessionToken string                 `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	ResumeToken  string                 `protobuf:"bytes,3,opt,name=resume_token,json=resumeToken,proto3" json:"resume_token,omitempty"`
+	UserId       string                 `protobuf:"bytes,4,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// Set only when a new player was created: store it and send it in every later Hello.
+	UserToken     string `protobuf:"bytes,5,opt,name=user_token,json=userToken,proto3" json:"user_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +222,20 @@ func (x *HelloAck) GetSessionToken() string {
 func (x *HelloAck) GetResumeToken() string {
 	if x != nil {
 		return x.ResumeToken
+	}
+	return ""
+}
+
+func (x *HelloAck) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *HelloAck) GetUserToken() string {
+	if x != nil {
+		return x.UserToken
 	}
 	return ""
 }
@@ -457,16 +484,21 @@ var File_unbound_v1_session_proto protoreflect.FileDescriptor
 const file_unbound_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\x18unbound/v1/session.proto\x12\n" +
-	"unbound.v1\"j\n" +
+	"unbound.v1\"\x89\x01\n" +
 	"\x05Hello\x12!\n" +
 	"\fdisplay_name\x18\x01 \x01(\tR\vdisplayName\x12#\n" +
 	"\rsession_token\x18\x02 \x01(\tR\fsessionToken\x12\x19\n" +
-	"\brom_sha1\x18\x03 \x01(\tR\aromSha1\"q\n" +
+	"\brom_sha1\x18\x03 \x01(\tR\aromSha1\x12\x1d\n" +
+	"\n" +
+	"user_token\x18\x04 \x01(\tR\tuserToken\"\xa9\x01\n" +
 	"\bHelloAck\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12#\n" +
 	"\rsession_token\x18\x02 \x01(\tR\fsessionToken\x12!\n" +
-	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\"M\n" +
+	"\fresume_token\x18\x03 \x01(\tR\vresumeToken\x12\x17\n" +
+	"\auser_id\x18\x04 \x01(\tR\x06userId\x12\x1d\n" +
+	"\n" +
+	"user_token\x18\x05 \x01(\tR\tuserToken\"M\n" +
 	"\rSessionResume\x12!\n" +
 	"\fresume_token\x18\x01 \x01(\tR\vresumeToken\x12\x19\n" +
 	"\blast_seq\x18\x02 \x01(\x04R\alastSeq\"0\n" +

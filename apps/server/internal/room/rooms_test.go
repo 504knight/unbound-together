@@ -18,7 +18,7 @@ func (c *clock) now() time.Time { return c.t }
 
 func newSession(t *testing.T, store *session.Store, name, romSHA1 string) *session.Session {
 	t.Helper()
-	s, _, _, err := store.Create(name, romSHA1)
+	s, _, _, err := store.Create("u-"+name, name, romSHA1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,11 @@ func TestCreateAndJoinByCaseInsensitiveCode(t *testing.T) {
 	if _, err := r.Join(misty, strings.ToLower(room.Code)); err != nil {
 		t.Fatal(err)
 	}
-	state, ids, ok := r.StateFor(ash.ID)
+	state, ids, ok := r.StateFor(ash.UserID)
 	if !ok || len(state.Members) != 2 || len(ids) != 2 {
 		t.Fatalf("state %v ids %v", state, ids)
 	}
-	if p, ok := r.Partner(ash.ID); !ok || p != misty.ID {
+	if p, ok := r.Partner(ash.UserID); !ok || p != misty.UserID {
 		t.Fatalf("Partner = %q, %v", p, ok)
 	}
 }
@@ -75,19 +75,19 @@ func TestJoinRejections(t *testing.T) {
 func TestPartnerOnlyForAPairedMember(t *testing.T) {
 	r, _, store := setup(t)
 	ash, misty := newSession(t, store, "Ash", rom), newSession(t, store, "Misty", rom)
-	if _, ok := r.Partner(ash.ID); ok {
+	if _, ok := r.Partner(ash.UserID); ok {
 		t.Fatal("a session in no room has no partner")
 	}
 	room, _ := r.Create(ash)
-	if _, ok := r.Partner(ash.ID); ok {
+	if _, ok := r.Partner(ash.UserID); ok {
 		t.Fatal("a lone member has no partner")
 	}
 	r.Join(misty, room.Code)
-	r.Leave(misty.ID)
-	if _, ok := r.Partner(ash.ID); ok {
+	r.Leave(misty.UserID)
+	if _, ok := r.Partner(ash.UserID); ok {
 		t.Fatal("partner left")
 	}
-	if _, _, ok := r.StateFor(ash.ID); !ok {
+	if _, _, ok := r.StateFor(ash.UserID); !ok {
 		t.Fatal("the remaining member is still in the room")
 	}
 }
@@ -97,12 +97,12 @@ func TestSetOnlineNotifiesThePartner(t *testing.T) {
 	ash, misty := newSession(t, store, "Ash", rom), newSession(t, store, "Misty", rom)
 	room, _ := r.Create(ash)
 	r.Join(misty, room.Code)
-	if notify := r.SetOnline(ash.ID, false); len(notify) != 1 || notify[0] != misty.ID {
+	if notify := r.SetOnline(ash.UserID, false); len(notify) != 1 || notify[0] != misty.UserID {
 		t.Fatalf("notify %v", notify)
 	}
-	state, _, _ := r.StateFor(misty.ID)
+	state, _, _ := r.StateFor(misty.UserID)
 	for _, m := range state.Members {
-		if m.SessionId == ash.ID && m.Online {
+		if m.UserId == ash.UserID && m.Online {
 			t.Fatal("Ash should show offline")
 		}
 	}
@@ -112,10 +112,10 @@ func TestSweepRemovesRoomsEmptyForTTL(t *testing.T) {
 	r, c, store := setup(t)
 	ash, misty := newSession(t, store, "Ash", rom), newSession(t, store, "Misty", rom)
 	old, _ := r.Create(ash)
-	r.Leave(ash.ID)
+	r.Leave(ash.UserID)
 	c.t = c.t.Add(EmptyRoomTTL - time.Minute)
 	young, _ := r.Create(misty)
-	r.Leave(misty.ID)
+	r.Leave(misty.UserID)
 	c.t = c.t.Add(time.Minute + time.Second)
 	r.Sweep()
 	if _, err := r.Join(newSession(t, store, "Brock", rom), old.Code); !errors.Is(err, ErrNotFound) {

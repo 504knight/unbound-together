@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_room: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'ChV1bmJvdW5kL3YxL3Jvb20ucHJvdG8SCnVuYm91bmQudjEiDAoKUm9vbUNyZWF0ZSIfCghSb29tSm9pbhITCgtpbnZpdGVfY29kZRgBIAEoCSILCglSb29tTGVhdmUiQgoGTWVtYmVyEhIKCnNlc3Npb25faWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEg4KBm9ubGluZRgDIAEoCCJWCglSb29tU3RhdGUSDwoHcm9vbV9pZBgBIAEoCRITCgtpbnZpdGVfY29kZRgCIAEoCRIjCgdtZW1iZXJzGAMgAygLMhIudW5ib3VuZC52MS5NZW1iZXIiNAoOTWVtYmVyUHJlc2VuY2USEgoKc2Vzc2lvbl9pZBgBIAEoCRIOCgZvbmxpbmUYAiABKAhiBnByb3RvMw'
+		'ChV1bmJvdW5kL3YxL3Jvb20ucHJvdG8SCnVuYm91bmQudjEiDAoKUm9vbUNyZWF0ZSIfCghSb29tSm9pbhITCgtpbnZpdGVfY29kZRgBIAEoCSILCglSb29tTGVhdmUiPwoGTWVtYmVyEg8KB3VzZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEg4KBm9ubGluZRgDIAEoCCJWCglSb29tU3RhdGUSDwoHcm9vbV9pZBgBIAEoCRITCgtpbnZpdGVfY29kZRgCIAEoCRIjCgdtZW1iZXJzGAMgAygLMhIudW5ib3VuZC52MS5NZW1iZXIiMQoOTWVtYmVyUHJlc2VuY2USDwoHdXNlcl9pZBgBIAEoCRIOCgZvbmxpbmUYAiABKAhiBnByb3RvMw'
 	);
 
 /**
@@ -64,9 +64,9 @@ export const RoomLeaveSchema: GenMessage<RoomLeave> =
  */
 export type Member = Message<'unbound.v1.Member'> & {
 	/**
-	 * @generated from field: string session_id = 1;
+	 * @generated from field: string user_id = 1;
 	 */
-	sessionId: string;
+	userId: string;
 
 	/**
 	 * @generated from field: string display_name = 2;
@@ -120,9 +120,9 @@ export const RoomStateSchema: GenMessage<RoomState> =
  */
 export type MemberPresence = Message<'unbound.v1.MemberPresence'> & {
 	/**
-	 * @generated from field: string session_id = 1;
+	 * @generated from field: string user_id = 1;
 	 */
-	sessionId: string;
+	userId: string;
 
 	/**
 	 * @generated from field: bool online = 2;

@@ -17,6 +17,7 @@ import (
 	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
+	"unbound-together/server/internal/users"
 )
 
 const (
@@ -39,13 +40,14 @@ const (
 
 type Gateway struct {
 	log      *slog.Logger
+	users    *users.Store
 	sessions *session.Store
 	rooms    *room.Rooms
 	now      func() time.Time
 	origins  []string
 
 	mu    sync.Mutex
-	conns map[string]*conn // by session ID
+	conns map[string]*conn // by user ID: one live connection per player
 	// sendMu serialises everything that numbers or orders reliable messages: Ring.Push plus
 	// enqueue, a resume's replay, and switching a session between connections. Holding it
 	// across a resume means no live message can overtake the replay or fall between them.
@@ -71,8 +73,8 @@ func (c *conn) close(code websocket.StatusCode, reason string) {
 
 // New returns the /ws handler. origins are extra allowed Origin host patterns
 // (same-origin is always allowed), e.g. a LAN address for phone testing.
-func New(log *slog.Logger, sessions *session.Store, rooms *room.Rooms, now func() time.Time, origins []string) *Gateway {
-	return &Gateway{log: log, sessions: sessions, rooms: rooms, now: now, origins: origins, conns: map[string]*conn{}}
+func New(log *slog.Logger, us *users.Store, sessions *session.Store, rooms *room.Rooms, now func() time.Time, origins []string) *Gateway {
+	return &Gateway{log: log, users: us, sessions: sessions, rooms: rooms, now: now, origins: origins, conns: map[string]*conn{}}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -155,13 +157,23 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	}
 
 	if h := env.GetHello(); h != nil {
-		sess, token, resume, err := g.sessions.Create(h.DisplayName, h.RomSha1)
+		name, err := session.Validate(h.DisplayName, h.RomSha1)
+		if err != nil {
+			return nil, reject(pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, err.Error())
+		}
+		u, userToken, err := g.users.Ensure(ctx, h.UserToken, name)
+		if err != nil {
+			g.log.Error("ensure user", "err", err)
+			return nil, reject(pb.ErrorCode_ERROR_CODE_UNSPECIFIED, "server error; try again")
+		}
+		// Replaces any older session of this player (another tab or device).
+		sess, token, resume, err := g.sessions.Create(u.ID, name, h.RomSha1)
 		if err != nil {
 			return nil, reject(pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, err.Error())
 		}
 		c := g.register(ws, sess)
-		g.sendReliable(sess.ID, &pb.Envelope{Payload: &pb.Envelope_HelloAck{HelloAck: &pb.HelloAck{
-			SessionId: sess.ID, SessionToken: token, ResumeToken: resume}}})
+		g.sendReliable(u.ID, &pb.Envelope{Payload: &pb.Envelope_HelloAck{HelloAck: &pb.HelloAck{
+			SessionId: sess.ID, SessionToken: token, ResumeToken: resume, UserId: u.ID, UserToken: userToken}}})
 		return c, nil
 	}
 
@@ -184,10 +196,10 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	for _, m := range missed {
 		g.enqueue(c, m, true)
 	}
-	notify := g.rooms.SetOnline(sess.ID, true)
+	notify := g.rooms.SetOnline(sess.UserID, true)
 	g.sendMu.Unlock()
 	for _, id := range notify {
-		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: sess.ID, Online: true}}})
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: sess.UserID, Online: true}}})
 	}
 	return c, nil
 }
@@ -195,10 +207,16 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 func (g *Gateway) register(ws *websocket.Conn, sess *session.Session) *conn {
 	c := &conn{ws: ws, sess: sess, out: make(chan []byte, sendQueue), done: make(chan struct{})}
 	g.mu.Lock()
-	old := g.conns[sess.ID]
-	g.conns[sess.ID] = c
+	old := g.conns[sess.UserID]
+	g.conns[sess.UserID] = c
 	g.mu.Unlock()
-	if old != nil {
+	switch {
+	case old == nil:
+	case old.sess != sess:
+		// The player opened the game in another tab or on another device. The old
+		// session is gone, so that client can't resume and stops instead of fighting back.
+		old.close(websocket.StatusPolicyViolation, "Opened elsewhere")
+	default:
 		old.close(websocket.StatusGoingAway, "replaced by a newer connection")
 	}
 	return c
@@ -210,24 +228,24 @@ func (g *Gateway) disconnect(c *conn) {
 	// offline (which would leave a live session marked offline and swept 2 minutes later).
 	g.sendMu.Lock()
 	g.mu.Lock()
-	current := g.conns[c.sess.ID] == c
+	current := g.conns[c.sess.UserID] == c
 	if current {
-		delete(g.conns, c.sess.ID)
+		delete(g.conns, c.sess.UserID)
 	}
 	g.mu.Unlock()
 	var notify []string
 	if current {
 		g.sessions.Disconnected(c.sess.ID)
-		notify = g.rooms.SetOnline(c.sess.ID, false)
+		notify = g.rooms.SetOnline(c.sess.UserID, false)
 	}
 	g.sendMu.Unlock()
 	for _, id := range notify {
-		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{SessionId: c.sess.ID, Online: false}}})
+		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: c.sess.UserID, Online: false}}})
 	}
 }
 
 func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
-	id := c.sess.ID
+	id := c.sess.UserID
 	switch p := env.Payload.(type) {
 	case *pb.Envelope_Ping:
 		g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Pong{Pong: &pb.Pong{ClientMs: p.Ping.ClientMs}}}, g.now()), false)
@@ -274,9 +292,9 @@ func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
 	}
 }
 
-// broadcastState sends the current RoomState to every member of sessionID's room.
-func (g *Gateway) broadcastState(sessionID string) {
-	state, ids, ok := g.rooms.StateFor(sessionID)
+// broadcastState sends the current RoomState to every member of userID's room.
+func (g *Gateway) broadcastState(userID string) {
+	state, ids, ok := g.rooms.StateFor(userID)
 	if !ok {
 		return
 	}
@@ -285,9 +303,10 @@ func (g *Gateway) broadcastState(sessionID string) {
 	}
 }
 
-// sendReliable numbers env in the session's ring (for resume) and sends it if online.
-func (g *Gateway) sendReliable(sessionID string, env *pb.Envelope) {
-	sess, ok := g.sessions.ByID(sessionID)
+// sendReliable numbers env in the user's session ring (for resume) and sends it if online.
+// A user with no session gets nothing; durable state reaches them on their next Hello.
+func (g *Gateway) sendReliable(userID string, env *pb.Envelope) {
+	sess, ok := g.sessions.ByUser(userID)
 	if !ok {
 		return
 	}
@@ -295,7 +314,7 @@ func (g *Gateway) sendReliable(sessionID string, env *pb.Envelope) {
 	g.sendMu.Lock()
 	defer g.sendMu.Unlock()
 	sess.Ring.Push(env)
-	if c := g.connFor(sessionID); c != nil {
+	if c := g.connFor(userID); c != nil && c.sess == sess {
 		g.enqueue(c, env, true)
 	}
 }
@@ -304,10 +323,10 @@ func (g *Gateway) sendError(c *conn, code pb.ErrorCode, msg string) {
 	g.enqueue(c, stamp(&pb.Envelope{Payload: &pb.Envelope_Error{Error: &pb.Error{Code: code, Message: msg}}}, g.now()), false)
 }
 
-func (g *Gateway) connFor(sessionID string) *conn {
+func (g *Gateway) connFor(userID string) *conn {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.conns[sessionID]
+	return g.conns[userID]
 }
 
 // stamp fills the envelope header the server owns.

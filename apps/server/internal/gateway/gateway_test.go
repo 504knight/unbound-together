@@ -14,8 +14,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pb "unbound-together/server/internal/pb/unbound/v1"
+	"unbound-together/server/internal/db/dbtest"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
+	"unbound-together/server/internal/users"
 )
 
 const rom = "b4776b82a4c7915d0fadeaa27e013523f99dfd94"
@@ -28,9 +30,10 @@ type client struct {
 
 func startServer(t *testing.T) string {
 	t.Helper()
+	pool := dbtest.New(t)
 	sessions := session.NewStore(time.Now)
 	rooms := room.New(time.Now, rand.Reader)
-	srv := httptest.NewServer(New(slog.New(slog.NewTextHandler(io.Discard, nil)), sessions, rooms, time.Now, nil))
+	srv := httptest.NewServer(New(slog.New(slog.NewTextHandler(io.Discard, nil)), users.NewStore(pool), sessions, rooms, time.Now, nil))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")
 }
@@ -89,8 +92,14 @@ func (c *client) must(d time.Duration) *pb.Envelope {
 }
 
 func hello(t *testing.T, url, name string) (*client, *pb.HelloAck) {
+	return helloAs(t, url, name, "")
+}
+
+// helloAs says Hello with a persistent user token ("" for a new player).
+func helloAs(t *testing.T, url, name, userToken string) (*client, *pb.HelloAck) {
+	t.Helper()
 	c := dial(t, url)
-	c.send(&pb.Envelope{Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: name, RomSha1: rom}}})
+	c.send(&pb.Envelope{Payload: &pb.Envelope_Hello{Hello: &pb.Hello{DisplayName: name, RomSha1: rom, UserToken: userToken}}})
 	ack := c.must(2 * time.Second).GetHelloAck()
 	if ack == nil {
 		t.Fatal("expected HelloAck")
@@ -238,5 +247,26 @@ func TestResumeOverAHalfOpenConnectionIsPromptAndInOrder(t *testing.T) {
 	}
 	if want != a.lastSeq+4 {
 		t.Fatalf("received reliable seqs up to %d, want 3 after %d", want-1, a.lastSeq)
+	}
+}
+
+func TestSameUserTokenIsOneUserAndTheOldConnectionCloses(t *testing.T) {
+	url := startServer(t)
+	first, ack := hello(t, url, "Ash")
+	if ack.UserId == "" || ack.UserToken == "" {
+		t.Fatalf("a new player gets a user id and token: %+v", ack)
+	}
+	_, again := helloAs(t, url, "Ash", ack.UserToken)
+	if again.UserId != ack.UserId || again.UserToken != "" {
+		t.Fatalf("same token: user %q token %q, want user %q and no new token", again.UserId, again.UserToken, ack.UserId)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var err error
+	for err == nil {
+		_, _, err = first.ws.Read(ctx)
+	}
+	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("older connection: err = %v, want close %v (opened elsewhere)", err, websocket.StatusPolicyViolation)
 	}
 }

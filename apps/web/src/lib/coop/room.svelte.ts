@@ -13,7 +13,7 @@ export type RoomNet = Pick<
 	NetClient,
 	'state' | 'lastRoomCode' | 'connect' | 'send' | 'on' | 'onState' | 'close' | 'checkAlive'
 >;
-export type RoomMember = Pick<Member, 'sessionId' | 'displayName' | 'online'>;
+export type RoomMember = Pick<Member, 'userId' | 'displayName' | 'online'>;
 
 const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
 	[ErrorCode.ROOM_FULL]: 'That room already has two players.',
@@ -24,12 +24,12 @@ const ERROR_TEXT: Partial<Record<ErrorCode, string>> = {
 
 export class RoomController {
 	conn: ConnState = $state('idle');
-	sessionId = $state('');
+	userId = $state('');
 	code = $state('');
 	members: RoomMember[] = $state([]);
 	error = $state('');
 	readonly partner: RoomMember | null = $derived(
-		this.members.find((m) => m.sessionId !== this.sessionId) ?? null
+		this.members.find((m) => m.userId !== this.userId) ?? null
 	);
 
 	#prev: Timed | null = null;
@@ -113,13 +113,13 @@ export class RoomController {
 		const p = env.payload;
 		switch (p.case) {
 			case 'helloAck':
-				this.sessionId = p.value.sessionId;
+				this.userId = p.value.userId;
 				return;
 			case 'roomState': {
 				const hadPartner = this.partner?.online ?? false;
 				this.code = p.value.inviteCode;
-				this.members = p.value.members.map(({ sessionId, displayName, online }) => ({
-					sessionId,
+				this.members = p.value.members.map(({ userId, displayName, online }) => ({
+					userId,
 					displayName,
 					online
 				}));
@@ -129,9 +129,9 @@ export class RoomController {
 			}
 			case 'memberPresence':
 				this.members = this.members.map((m) =>
-					m.sessionId === p.value.sessionId ? { ...m, online: p.value.online } : m
+					m.userId === p.value.userId ? { ...m, online: p.value.online } : m
 				);
-				if (p.value.sessionId === this.partner?.sessionId) {
+				if (p.value.userId === this.partner?.userId) {
 					if (p.value.online) this.#publisher.reset();
 					else this.#forgetPartner();
 				}

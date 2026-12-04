@@ -25,8 +25,8 @@ function fakeNet() {
 	return { net, sent, deliver, setState: (s: ConnState) => onState(s) };
 }
 
-const me = { sessionId: 'me', displayName: 'Ash', online: true };
-const pal = { sessionId: 'pal', displayName: 'Misty', online: true };
+const me = { userId: 'me', displayName: 'Ash', online: true };
+const pal = { userId: 'pal', displayName: 'Misty', online: true };
 const at = (x: number): PlayerState => ({
 	mapGroup: 3,
 	mapNum: 1,
@@ -40,7 +40,7 @@ function inRoom() {
 	const f = fakeNet();
 	let clock = 0;
 	const room = new RoomController(f.net, () => clock);
-	f.deliver({ case: 'helloAck', value: { sessionId: 'me' } as never });
+	f.deliver({ case: 'helloAck', value: { userId: 'me' } as never });
 	f.deliver({ case: 'roomState', value: { inviteCode: 'ABC234', members: [me, pal] } as never });
 	return { ...f, room, tick: (ms: number) => (clock += ms) };
 }
@@ -50,7 +50,7 @@ describe('RoomController', () => {
 		const s = inRoom();
 		expect(s.room.code).toBe('ABC234');
 		expect(s.room.partner?.displayName).toBe('Misty');
-		s.deliver({ case: 'memberPresence', value: { sessionId: 'pal', online: false } as never });
+		s.deliver({ case: 'memberPresence', value: { userId: 'pal', online: false } as never });
 		expect(s.room.partner?.online).toBe(false);
 	});
 
@@ -58,7 +58,7 @@ describe('RoomController', () => {
 		const s = inRoom();
 		s.deliver({ case: 'playerState', value: at(10) as never });
 		expect(s.room.partnerAt(0)).toMatchObject({ x: 10, y: 9, mapNum: 1 });
-		s.deliver({ case: 'memberPresence', value: { sessionId: 'pal', online: false } as never });
+		s.deliver({ case: 'memberPresence', value: { userId: 'pal', online: false } as never });
 		expect(s.room.partnerAt(0)).toBeNull();
 	});
 
@@ -83,7 +83,7 @@ describe('RoomController', () => {
 	it('publishes position only while a partner is online, and again when one arrives', () => {
 		const f = fakeNet();
 		const room = new RoomController(f.net, () => 1000);
-		f.deliver({ case: 'helloAck', value: { sessionId: 'me' } as never });
+		f.deliver({ case: 'helloAck', value: { userId: 'me' } as never });
 		f.deliver({ case: 'roomState', value: { inviteCode: 'ABC234', members: [me] } as never });
 		room.publish(at(1), 1);
 		expect(f.sent).toHaveLength(0);

@@ -43,19 +43,19 @@ type Rooms struct {
 	now       func() time.Time
 	rand      io.Reader
 	byCode    map[string]*Room
-	bySession map[string]*Room
+	byUser map[string]*Room
 }
 
 func New(now func() time.Time, rand io.Reader) *Rooms {
-	return &Rooms{now: now, rand: rand, byCode: map[string]*Room{}, bySession: map[string]*Room{}}
+	return &Rooms{now: now, rand: rand, byCode: map[string]*Room{}, byUser: map[string]*Room{}}
 }
 
-// Create makes a room with s as its only member. A session is in at most one
-// room, so s leaves any room it was in.
+// Create makes a room with s as its only member. A user is in at most one
+// room, so they leave any room they were in.
 func (r *Rooms) Create(s *session.Session) (*Room, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.leaveLocked(s.ID)
+	r.leaveLocked(s.UserID)
 	code, err := r.newCodeLocked()
 	if err != nil {
 		return nil, err
@@ -65,9 +65,9 @@ func (r *Rooms) Create(s *session.Session) (*Room, error) {
 		return nil, err
 	}
 	room := &Room{ID: hex.EncodeToString(id), Code: code, RomSHA1: s.RomSHA1,
-		members: []*member{{id: s.ID, name: s.DisplayName, online: true}}}
+		members: []*member{{id: s.UserID, name: s.DisplayName, online: true}}}
 	r.byCode[code] = room
-	r.bySession[s.ID] = room
+	r.byUser[s.UserID] = room
 	return room, nil
 }
 
@@ -79,7 +79,7 @@ func (r *Rooms) Join(s *session.Session, code string) (*Room, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if r.bySession[s.ID] == room {
+	if r.byUser[s.UserID] == room {
 		return room, nil
 	}
 	if len(room.members) >= MaxMembers {
@@ -88,28 +88,28 @@ func (r *Rooms) Join(s *session.Session, code string) (*Room, error) {
 	if room.RomSHA1 != s.RomSHA1 {
 		return nil, ErrRomMismatch
 	}
-	r.leaveLocked(s.ID)
-	room.members = append(room.members, &member{id: s.ID, name: s.DisplayName, online: true})
-	r.bySession[s.ID] = room
+	r.leaveLocked(s.UserID)
+	room.members = append(room.members, &member{id: s.UserID, name: s.DisplayName, online: true})
+	r.byUser[s.UserID] = room
 	return room, nil
 }
 
-func (r *Rooms) Leave(sessionID string) {
+func (r *Rooms) Leave(userID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.leaveLocked(sessionID)
+	r.leaveLocked(userID)
 }
 
-// Partner is the other member of sessionID's room; ok is false when there is none.
-func (r *Rooms) Partner(sessionID string) (partnerID string, ok bool) {
+// Partner is the other member of userID's room; ok is false when there is none.
+func (r *Rooms) Partner(userID string) (partnerID string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	room := r.bySession[sessionID]
+	room := r.byUser[userID]
 	if room == nil {
 		return "", false
 	}
 	for _, m := range room.members {
-		if m.id != sessionID {
+		if m.id != userID {
 			return m.id, true
 		}
 	}
@@ -117,15 +117,15 @@ func (r *Rooms) Partner(sessionID string) (partnerID string, ok bool) {
 }
 
 // SetOnline records a member's connection state and returns who to tell.
-func (r *Rooms) SetOnline(sessionID string, online bool) (notify []string) {
+func (r *Rooms) SetOnline(userID string, online bool) (notify []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	room := r.bySession[sessionID]
+	room := r.byUser[userID]
 	if room == nil {
 		return nil
 	}
 	for _, m := range room.members {
-		if m.id == sessionID {
+		if m.id == userID {
 			m.online = online
 		} else {
 			notify = append(notify, m.id)
@@ -134,18 +134,18 @@ func (r *Rooms) SetOnline(sessionID string, online bool) (notify []string) {
 	return notify
 }
 
-// StateFor is the RoomState of sessionID's room and the IDs of all its members.
-func (r *Rooms) StateFor(sessionID string) (*pb.RoomState, []string, bool) {
+// StateFor is the RoomState of userID's room and the IDs of all its members.
+func (r *Rooms) StateFor(userID string) (*pb.RoomState, []string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	room := r.bySession[sessionID]
+	room := r.byUser[userID]
 	if room == nil {
 		return nil, nil, false
 	}
 	state := &pb.RoomState{RoomId: room.ID, InviteCode: room.Code}
 	ids := make([]string, 0, len(room.members))
 	for _, m := range room.members {
-		state.Members = append(state.Members, &pb.Member{SessionId: m.id, DisplayName: m.name, Online: m.online})
+		state.Members = append(state.Members, &pb.Member{UserId: m.id, DisplayName: m.name, Online: m.online})
 		ids = append(ids, m.id)
 	}
 	return state, ids, true
@@ -162,14 +162,14 @@ func (r *Rooms) Sweep() {
 	}
 }
 
-func (r *Rooms) leaveLocked(sessionID string) {
-	room := r.bySession[sessionID]
+func (r *Rooms) leaveLocked(userID string) {
+	room := r.byUser[userID]
 	if room == nil {
 		return
 	}
-	delete(r.bySession, sessionID)
+	delete(r.byUser, userID)
 	for i, m := range room.members {
-		if m.id == sessionID {
+		if m.id == userID {
 			room.members = append(room.members[:i], room.members[i+1:]...)
 			break
 		}
