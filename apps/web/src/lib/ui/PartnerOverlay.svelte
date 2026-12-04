@@ -7,7 +7,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { interpolate, partnerScreenPos, type Timed } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
-	import { samePlayerState, type PlayerState } from '#lib/game/player-state.ts';
+	import { samePlace, type PlayerState } from '#lib/game/player-state.ts';
 	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
 
 	interface Props {
@@ -39,7 +39,8 @@
 		ctx.clearRect(0, 0, 240, 160);
 		const self = readSelf();
 		room.publish(self, frame++);
-		if (self && !samePlayerState(self, selfCur?.state ?? null)) {
+		// Position only: a walk-frame change mid-step must not restart the interpolation.
+		if (self && !samePlace(self, selfCur?.state ?? null)) {
 			selfPrev = selfCur;
 			selfCur = { state: self, atMs: now };
 		}

@@ -145,6 +145,19 @@ describe('RoomController partner sprite', () => {
 		expect(s.room.partnerSprite()).toBeNull();
 	});
 
+	it('a sprite-only update mid-step does not snap the partner to the next tile', () => {
+		const s = inRoom();
+		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
+		s.tick(1000);
+		s.deliver({ case: 'playerState', value: withSprite(11, sprite) });
+		s.tick(100); // the walk frame changes about 133 ms into the step
+		const before = s.room.partnerAt(100 + 1000)!.x;
+		s.deliver({ case: 'playerState', value: withSprite(11, { ...sprite, tiles: 0x08ef40c8 }) });
+		expect(s.room.partnerAt(100 + 1000)!.x).toBeCloseTo(before);
+		expect(before).toBeLessThan(11);
+		expect(s.room.partnerSprite()?.tiles).toBe(0x08ef40c8);
+	});
+
 	it('sends the local sprite with the position', () => {
 		const s = inRoom();
 		s.tick(1000);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Read } from './checks';
-import { SpriteReader, validSpriteRef, type SpriteRef } from './sprite-ref';
+import { MAX_LAGGED_READS, SpriteReader, validSpriteRef, type SpriteRef } from './sprite-ref';
 
 const AVATAR = 0x2037078;
 const EVENT_OBJECTS = 0x2036e38;
@@ -116,6 +116,21 @@ describe('SpriteReader', () => {
 		expect(reader.read(w.read)).toEqual(expected(4, false));
 		w.setFrame(5); // VRAM still shows frame 4
 		expect(reader.read(w.read)).toEqual(expected(4, false));
+		w.showInVram(5);
+		expect(reader.read(w.read)).toEqual(expected(5, false));
+	});
+
+	it('stops reporting the last sprite when VRAM keeps disagreeing', () => {
+		const w = world();
+		const reader = new SpriteReader();
+		w.setFrame(4);
+		w.showInVram(4);
+		expect(reader.read(w.read)).toEqual(expected(4, false));
+		w.setFrame(5); // VRAM never catches up (another sheet, hidden sprite…)
+		for (let i = 0; i < MAX_LAGGED_READS; i++) {
+			expect(reader.read(w.read)).toEqual(expected(4, false)); // the one-frame lag
+		}
+		expect(reader.read(w.read)).toBeNull();
 		w.showInVram(5);
 		expect(reader.read(w.read)).toEqual(expected(5, false));
 	});

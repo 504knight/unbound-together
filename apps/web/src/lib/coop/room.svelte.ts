@@ -3,7 +3,7 @@
  * plain words, and the partner's latest positions for the overlay. Wraps a NetClient.
  */
 import type { CampaignApplier } from '../campaign/applier';
-import type { PlayerState } from '../game/player-state';
+import { samePlace, type PlayerState } from '../game/player-state';
 import { validSpriteRef, type SpriteRef } from '../game/sprite-ref';
 import type { ConnState, NetClient } from '../net/client';
 import type { Envelope } from '../net/codec';
@@ -175,8 +175,11 @@ export class RoomController {
 				// Untrusted: keep the last good sprite through gaps, but not across a map change.
 				if (validSpriteRef(incoming)) this.#partnerSprite = incoming;
 				else if (moved) this.#partnerSprite = null;
+				const state = { mapGroup, mapNum, x, y, facing, movement };
+				// A sprite-only update (walk frame mid-step) must not restart the interpolation.
+				if (this.#cur && samePlace(state, this.#cur.state)) return;
 				this.#prev = this.#cur;
-				this.#cur = { state: { mapGroup, mapNum, x, y, facing, movement }, atMs: this.now() };
+				this.#cur = { state, atMs: this.now() };
 				return;
 			}
 			case 'campaignStatus':

@@ -112,8 +112,12 @@ interface PaletteEntry {
  * Reads the player's sprite each frame. Stateful: it keeps the last checked sprite while VRAM
  * lags a new frame by one, and caches the palette fit by the live palette's bytes.
  */
+/** Consecutive VRAM mismatches that still count as the one-frame lag. */
+export const MAX_LAGGED_READS = 4;
+
 export class SpriteReader {
 	#last: SpriteRef | null = null;
+	#misses = 0;
 	#table: PaletteEntry[] | null = null;
 	#fit = new Map<string, number | null>();
 
@@ -148,7 +152,12 @@ export class SpriteReader {
 
 		const vram = read(OBJ_VRAM + (attr2 & 0x3ff) * 32, size);
 		const rom = read(tiles, size);
-		if (!rom.every((b, i) => b === vram[i])) return this.#last;
+		if (!rom.every((b, i) => b === vram[i])) {
+			// VRAM lags the frame by one game frame; a few reads cover a 120 Hz display. Past
+			// that the frame isn't what's shown (another sheet, hidden sprite): fail closed.
+			return ++this.#misses <= MAX_LAGGED_READS ? this.#last : null;
+		}
+		this.#misses = 0;
 
 		const palette = this.#palette(read, read(OBJ_PALETTE_RAM + (attr2 >> 12) * 32, 32));
 		if (palette === null) return null;

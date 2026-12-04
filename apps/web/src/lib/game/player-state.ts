@@ -44,7 +44,8 @@ export function readPlayerState(read: Read): PlayerState | null {
 	};
 }
 
-export function samePlayerState(a: PlayerState | null, b: PlayerState | null): boolean {
+/** Same map, tile, facing and movement; ignores the sprite. Drives interpolation. */
+export function samePlace(a: PlayerState | null, b: PlayerState | null): boolean {
 	if (a === null || b === null) return a === b;
 	return (
 		a.mapGroup === b.mapGroup &&
@@ -52,9 +53,13 @@ export function samePlayerState(a: PlayerState | null, b: PlayerState | null): b
 		a.x === b.x &&
 		a.y === b.y &&
 		a.facing === b.facing &&
-		a.movement === b.movement &&
-		sameSprite(a.sprite, b.sprite)
+		a.movement === b.movement
 	);
+}
+
+/** samePlace and the same sprite: decides whether to publish. */
+export function samePlayerState(a: PlayerState | null, b: PlayerState | null): boolean {
+	return samePlace(a, b) && (a === null || sameSprite(a.sprite, b!.sprite));
 }
 
 function sameSprite(a: SpriteRef | undefined, b: SpriteRef | undefined): boolean {
