@@ -16,7 +16,11 @@ export interface CheckResult {
 	pass: boolean;
 }
 
-const BATTLE_TYPE_TRAINER = 0x8; // CFRU include/constants/battle.h
+// CFRU include/constants/battle.h. IS_MASTER is "always set" in non-link battles, and the
+// game never clears the flags after a battle, so outside battle they hold the last battle's.
+const BATTLE_TYPE_LINK = 0x2;
+const BATTLE_TYPE_IS_MASTER = 0x4;
+const BATTLE_TYPE_TRAINER = 0x8;
 const EWRAM_START = 0x02000000;
 const EWRAM_END = 0x0203ffff;
 
@@ -60,10 +64,12 @@ export function checkBattleFlags(read: Read, fixture: string, inTrainerBattle: b
 	const flags = u32(read(candidate('gBattleTypeFlags').address, 4));
 	return {
 		symbol: 'gBattleTypeFlags',
-		check: inTrainerBattle ? 'trainer bit (0x8) set' : 'zero outside battle',
+		check: inTrainerBattle ? 'trainer (0x8) + is-master (0x4) set, link (0x2) clear' : 'link bit (0x2) clear',
 		fixture,
 		observed: hex(flags),
-		pass: inTrainerBattle ? (flags & BATTLE_TYPE_TRAINER) !== 0 : flags === 0
+		pass:
+			(flags & BATTLE_TYPE_LINK) === 0 &&
+			(!inTrainerBattle || ((flags & BATTLE_TYPE_TRAINER) !== 0 && (flags & BATTLE_TYPE_IS_MASTER) !== 0))
 	};
 }
 

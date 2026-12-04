@@ -69,9 +69,16 @@ describe('checkSaveBlockPointers', () => {
 });
 
 describe('checkBattleFlags', () => {
-	it('expects 0 outside battle and the trainer bit inside a trainer battle', () => {
+	it('outside battle accepts leftover flags from the last battle but never the link bit', () => {
 		expect(checkBattleFlags(fakeBus({}), 'overworld', false).pass).toBe(true);
-		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0x8) }), 'battle', true).pass).toBe(true);
+		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0x4) }), 'overworld', false).pass).toBe(true);
+		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0x2) }), 'overworld', false).pass).toBe(false);
+	});
+
+	it('in a local trainer battle requires trainer and is-master bits and no link bit', () => {
+		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0xc) }), 'battle', true).pass).toBe(true);
+		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0x8) }), 'battle', true).pass).toBe(false);
+		expect(checkBattleFlags(fakeBus({ 0x2022b4c: u32(0xe) }), 'battle', true).pass).toBe(false);
 		expect(checkBattleFlags(fakeBus({}), 'battle', true).pass).toBe(false);
 	});
 });
