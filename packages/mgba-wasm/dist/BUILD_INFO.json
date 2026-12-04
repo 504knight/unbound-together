@@ -1,6 +1,6 @@
 {
   "upstream": "https://github.com/thenick775/mgba.git",
   "commit": "c0d196432c4437ff06827dccd1a785de2afab5b8",
-  "patches": [{"file":"0001-ut-memory-access.patch","sha256":"5f44ca8370e48f521849ac0e2a4c60472de9b4866905b29ba40d8519b2b795d8"},{"file":"0002-ut-stepping-keys-rtc.patch","sha256":"d66e6819d22a0020d03e13dc852e09f64782afb43062fd027ad7858864302b47"},{"file":"0003-ut-exact-stepping.patch","sha256":"e26ae237185e50a7787605f599e4fbb663e9fffdcd5148a4c11a4e714a0808fe"},{"file":"0004-ut-step-safety.patch","sha256":"8ef44761c098fc0ae0189bd6dbe41701e02262d00e8615ea0acd274b8f989755"}],
-  "builtAt": "2026-12-04T14:01:38Z"
+  "patches": [{"file":"0001-ut-memory-access.patch","sha256":"5f44ca8370e48f521849ac0e2a4c60472de9b4866905b29ba40d8519b2b795d8"},{"file":"0002-ut-stepping-keys-rtc.patch","sha256":"d66e6819d22a0020d03e13dc852e09f64782afb43062fd027ad7858864302b47"},{"file":"0003-ut-exact-stepping.patch","sha256":"e26ae237185e50a7787605f599e4fbb663e9fffdcd5148a4c11a4e714a0808fe"},{"file":"0004-ut-step-safety.patch","sha256":"8ef44761c098fc0ae0189bd6dbe41701e02262d00e8615ea0acd274b8f989755"},{"file":"0005-ut-no-fsync-on-save.patch","sha256":"999a0be32ff4a31809599190271370c39669ad7a1406c9cfd048e87058c765eb"}],
+  "builtAt": "2026-12-04T18:58:31Z"
 }

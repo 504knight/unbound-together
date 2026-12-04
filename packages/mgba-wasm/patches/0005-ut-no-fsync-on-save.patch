@@ -1,0 +1,24 @@
+Unbound Together patch 0005: no fsync of save files on the core thread (wasm).
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/util/vfs/vfs-fd.c b/src/util/vfs/vfs-fd.c
+index 68000dc..d119e09 100644
+--- a/src/util/vfs/vfs-fd.c
++++ b/src/util/vfs/vfs-fd.c
+@@ -270,7 +270,15 @@ static bool _vfdSync(struct VFile* vf, void* buffer, size_t size) {
+ 		}
+ #endif
+ 	}
++#ifdef __EMSCRIPTEN__
++	// Unbound Together: fsync here is proxied to the main thread and waits for an IndexedDB
++	// sync, which needs the main thread's event loop. If the main thread is meanwhile waiting
++	// for this (core) thread, e.g. to read memory, both wait forever. The write above keeps
++	// the in-memory file current; the app persists it to IndexedDB after each save.
++	if (0) {
++#else
+ 	if (ret == 0) {
++#endif
+ 		ret = fsync(vfd->fd);
+ 	}
+ #ifdef __EMSCRIPTEN__
