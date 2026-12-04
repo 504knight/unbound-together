@@ -1,0 +1,30 @@
+# --- Game files: NEVER commit. Users supply their own legally obtained files. ---
+*.gba
+*.gb
+*.gbc
+*.sav
+*.srm
+*.ss[0-9]
+*.st[0-9]
+*.state
+*.ups
+*.bps
+*.ips
+*.bin
+# BIOS
+gba_bios*
+bios*.bin
+
+# --- Local research clones live outside this repo (~/Projects/unbound-research) ---
+research-clones/
+
+# --- Tooling ---
+node_modules/
+.svelte-kit/
+build/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
