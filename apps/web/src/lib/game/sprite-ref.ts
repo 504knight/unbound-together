@@ -9,6 +9,9 @@ import { candidate, EVENT_OBJECT_SIZE, OBJ_PALETTE_OFFSET, OBJ_VRAM, SPRITE_SIZE
 export interface SpriteRef {
 	/** ROM address of the current frame's 4bpp tiles (width * height / 2 bytes). */
 	tiles: number;
+	/** ROM addresses of the sprite's animation and image tables (ADR 0004). */
+	anims: number;
+	images: number;
 	/** The player's 16 colours, untinted: BGR555 little-endian, 32 bytes. */
 	colors: Uint8Array;
 	width: number;
@@ -48,12 +51,13 @@ const inRom = (a: number, len: number) => a >= ROM_START && a + len <= ROM_END;
 /** Untrusted input from the partner: a ROM frame of a GBA sprite size and 16 colours. */
 export function validSpriteRef(r: unknown): r is SpriteRef {
 	if (typeof r !== 'object' || r === null) return false;
-	const { tiles, colors, width, height, hFlip } = r as Record<string, unknown>;
+	const { tiles, anims, images, colors, width, height, hFlip } = r as Record<string, unknown>;
 	if (typeof hFlip !== 'boolean') return false;
 	if (!(colors instanceof Uint8Array) || colors.length !== 32) return false;
-	if (![tiles, width, height].every((v) => Number.isInteger(v))) return false;
-	const [t, w, h] = [tiles, width, height] as number[];
+	if (![tiles, anims, images, width, height].every((v) => Number.isInteger(v))) return false;
+	const [t, a, im, w, h] = [tiles, anims, images, width, height] as number[];
 	if (!SIDES.includes(w) || !SIDES.includes(h) || w * h > MAX_PIXELS) return false;
+	if (a % 4 !== 0 || im % 4 !== 0 || !inRom(a, 4) || !inRom(im, 8)) return false;
 	return t % 4 === 0 && inRom(t, (w * h) / 2);
 }
 
@@ -113,7 +117,7 @@ export class SpriteReader {
 		// The game's own colours, before the time-of-day tint (which only reaches hardware).
 		const slot = candidate('gPlttBufferUnfaded').address + OBJ_PALETTE_OFFSET + (attr2 >> 12) * 32;
 		const colors = read(slot, 32).slice();
-		this.#last = { tiles, colors, width, height, hFlip: ((cmd >> 22) & 1) === 1 };
+		this.#last = { tiles, anims, images, colors, width, height, hFlip: ((cmd >> 22) & 1) === 1 };
 		return this.#last;
 	}
 }

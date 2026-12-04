@@ -21,7 +21,7 @@
 	import { isSafePoint } from '#lib/game/safe-point.ts';
 	import { RoomController } from '#lib/coop/room.svelte.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
-	import { readPlayerState } from '#lib/game/player-state.ts';
+	import { readPlayerState, StepTimer } from '#lib/game/player-state.ts';
 	import { SpriteReader } from '#lib/game/sprite-ref.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
@@ -119,11 +119,13 @@
 
 	// Presence reads memory only while the game is running.
 	const spriteReader = new SpriteReader();
+	const stepTimer = new StepTimer();
 	const readSelf = () => {
 		if (mode !== 'playing' || paused) return null;
 		const read = (a: number, n: number) => core.readBytes(a, n);
 		const state = readPlayerState(read);
 		if (!state) return null;
+		state.stepFrames = stepTimer.stamp(state, performance.now());
 		const sprite = spriteReader.read(read);
 		return sprite ? { ...state, sprite } : state;
 	};

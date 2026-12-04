@@ -115,4 +115,3 @@ export const STEP_FRAMES_BY_ACTION: Readonly<Record<number, number>> = {
 /** First go-animation (facing south) by step speed, for the player's sheet (ADR 0004). */
 export const ANIM_GO_WALK = 4;
 export const ANIM_GO_RUN = 20;
-

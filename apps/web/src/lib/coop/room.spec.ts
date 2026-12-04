@@ -62,6 +62,15 @@ describe('RoomController', () => {
 		expect(s.room.partnerAt(0)).toBeNull();
 	});
 
+	it('keeps a valid stepFrames and zeroes an invalid one', () => {
+		const s = inRoom();
+		const got = [8, 0, 65, 1.5].map((stepFrames, i) => {
+			s.deliver({ case: 'playerState', value: { ...at(10 + i), stepFrames } as never });
+			return s.room.partnerState()?.stepFrames;
+		});
+		expect(got).toEqual([8, 0, 0, 0]);
+	});
+
 	it('turns error codes into plain text', () => {
 		const s = inRoom();
 		s.deliver({ case: 'error', value: { code: ErrorCode.ROOM_FULL } as never });
@@ -107,6 +116,8 @@ describe('RoomController', () => {
 describe('RoomController partner sprite', () => {
 	const sprite = {
 		tiles: 0x08ef3ec8,
+		anims: 0x083a3470,
+		images: 0x08ec0ff0,
 		colors: Uint8Array.from({ length: 32 }, (_, i) => i),
 		width: 32,
 		height: 32,

@@ -79,6 +79,8 @@ function world(opts: { colours?: number[][]; images?: number } = {}): World {
 
 const expected = (frame: number, hFlip: boolean, colours = COLOURS_A): SpriteRef => ({
 	tiles: frameAddr(frame),
+	anims: ANIMS,
+	images: IMAGES,
 	colors: pal(colours),
 	width: 32,
 	height: 32,
@@ -162,6 +164,8 @@ describe('SpriteReader', () => {
 describe('validSpriteRef', () => {
 	const ok: SpriteRef = {
 		tiles: 0x08123450,
+		anims: 0x08300000,
+		images: 0x08400000,
 		colors: new Uint8Array(32),
 		width: 32,
 		height: 32,
@@ -185,6 +189,13 @@ describe('validSpriteRef', () => {
 		expect(validSpriteRef({ ...ok, hFlip: 1 })).toBe(false);
 		expect(validSpriteRef(null)).toBe(false);
 		expect(validSpriteRef({ ...ok, tiles: 1.5 })).toBe(false);
+	});
+
+	it('rejects animation tables outside ROM or misaligned', () => {
+		expect(validSpriteRef({ ...ok, anims: 0x02000000 })).toBe(false);
+		expect(validSpriteRef({ ...ok, images: 0x08000002 })).toBe(false);
+		expect(validSpriteRef({ ...ok, anims: 0x09fffffe })).toBe(false);
+		expect(validSpriteRef({ ...ok, images: undefined })).toBe(false);
 	});
 
 	it('rejects colours that are not 16 BGR555 values', () => {
