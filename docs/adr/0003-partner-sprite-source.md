@@ -1,46 +1,49 @@
 # ADR 0003: Where the partner's sprite comes from
 
 - **Status:** accepted. Partner sprite Task 1, 2026-12-04.
+- **Amended (2026-12-04, owner decision):** the palette is now sent as the sender's 16 colours instead of a ROM address. Customised characters (skin, hair, outfit, trim) use the default sprite sheets with colours built in RAM, so no ROM palette exists for them. The first two-device check, with two customised characters, showed no sprite.
 - **Evidence:** [`docs/research/address-verification.md`](../research/address-verification.md), "Overworld sprite and palette".
 - **Builds on:** [ADR 0002](0002-partner-rendering.md). The partner stays an overlay; memory is only read.
 
 ## Decision
 
-The sender describes its own player's current sprite as **ROM addresses**, and the receiver reads the pixels from **its own ROM**. Rooms require the same ROM SHA-1, so the addresses mean the same bytes on both sides. No game graphics are bundled, committed or sent.
+The sender describes its own player's current frame as a **ROM address**, and the receiver reads the pixels from **its own ROM**. Rooms require the same ROM SHA-1, so the address means the same bytes on both sides. No game graphics are bundled, committed or sent. The only colour data sent is the player's own 16 palette colours (32 bytes): the colours they picked in character customisation.
 
-`SpriteRef = { tiles, palette, width, height, hFlip }`:
+`SpriteRef = { tiles, colors, width, height, hFlip }`:
 
 | Field | How the sender gets it |
 |---|---|
 | `tiles` | `gPlayerAvatar` → event object → `spriteId` (+0x04) → `gSprites[spriteId]`. Then `anims[animNum][animCmdIndex]` gives `imageValue`, and `images[imageValue].data` is the address. |
 | `width`, `height` | OAM shape (attr0 bits 14–15) and size (attr1 bits 14–15), through the GBA size table. The player is 32×32. |
 | `hFlip` | Bit 22 of the same `AnimFrameCmd` (east is west, mirrored). |
-| `palette` | The object-event palette table (0x8EB9E9C, 255 entries). Pick the entry whose colours best fit OBJ palette slot `paletteNum` under a per-channel linear map. Accept it only if its error is ≤ 16 and the best palette with *different* colours scores ≥ 100. |
+| `colors` | 32 bytes from `gPlttBufferUnfaded` (0x20371F8) + 0x200 + `paletteNum` × 32. The game keeps its own colours there and applies the time-of-day tint only on the way to hardware, so these are untinted for default and customised looks alike. |
 
 ### Guards (sender)
 
-- **Frame guard.** The 512 (`width*height/2`) bytes at `tiles` must equal OBJ VRAM at `tileNum`. VRAM lags `imageValue` by one frame, so on a mismatch the sender keeps its last good `SpriteRef` for that frame. It never sends an unchecked one.
-- **Palette check.** The fit runs only when the live palette bytes change, and its result is cached by those bytes. It reads 255 × 32 bytes of ROM: cheap.
-- **Fail closed.** Any pointer outside `[0x08000000, 0x0A000000)`, an unexpected size or no confident fit means no sprite is sent, and the partner sees the marker.
+- **Frame guard.** The 512 (`width*height/2`) bytes at `tiles` must equal OBJ VRAM at `tileNum`. VRAM lags `imageValue` by one frame, so on a mismatch the sender keeps its last good `SpriteRef` for up to 4 reads (one game frame on a 120 Hz display). It never sends an unchecked one.
+- **Blank frames.** An all-zero frame (an invisible player in a cutscene) matches blank VRAM; it is not sent.
+- **Fail closed.** Any pointer outside `[0x08000000, 0x0A000000)` or an unexpected size means no sprite is sent, and the partner sees the marker.
 
 ### Receiver
 
 - Validates the `SpriteRef`:
-  - addresses in ROM and 4-byte aligned;
-  - width and height each 8, 16, 32 or 64;
-  - at most 4096 pixels.
-- Reads `width*height/2` bytes and 32 bytes, decodes the 4bpp tiles (1D mapping, colour 0 transparent), and draws on the overlay.
-- Anything invalid means the last good sprite is kept, or the marker if there never was one.
+  - `tiles` in ROM (including its length) and 4-byte aligned;
+  - width and height each 8, 16, 32 or 64, at most 4096 pixels;
+  - `colors` exactly 32 bytes.
+- Reads `width*height/2` bytes of its own ROM, decodes the 4bpp tiles with the sent colours (1D mapping, colour 0 transparent), and draws on the overlay.
+- An update without a valid sprite means none: the marker is drawn.
 
 ## Why not the other routes
 
 - **`Sprite.template`** points at a stale stack copy.
 - **The graphics-info table** (`graphicsId` → struct → `paletteTag`): Unbound selects tables in code, and the extended table and the upper byte of the ID are not found yet. Static analysis could find them, but the fit needs neither.
 - **A RAM slot→tag array:** none exists in Unbound.
-- **Exact palette matching** fails whenever the game tints sprites, which is any time from evening to early morning outdoors.
+- **Exact palette matching** against the hardware palette fails whenever the game tints sprites, from evening to early morning outdoors.
+- **A palette ROM address, found by fitting the tinted hardware palette to the ROM palette table** (the first version of this ADR). It works for default looks only; customised colours exist only in RAM.
+- **Sending customisation choices and rebuilding the palette from the receiver's ROM.** It keeps colours off the wire, but needs Unbound's customisation tables reverse-engineered first. Not worth it for 32 bytes of colour values.
 
 ## Limits (accepted for v1)
 
-- **Not tinted.** The receiver draws the partner untinted. A fit of the receiver's *own* player palette gives the scene's per-channel tint, so tinting the partner is a cheap follow-up.
+- **Not tinted.** The receiver draws the partner untinted. Comparing the receiver's own unfaded and hardware palettes gives the scene's tint, so tinting the partner is a cheap follow-up.
 - **Layering.** Like the marker, the sprite draws above roofs, grass and text boxes, and is hidden in battle.
-- **Verified on one save with the default look.** The fit picks a look by its colours, so other looks should resolve the same way, but that is not yet observed. Bikes and surfing use other sprite sheets through the same fields; also not yet observed.
+- **Verified on the default boy look and one customised boy** (skin, hair colour, outfit and trim). A girl's customised look, other hair styles, bikes and surfing use the same fields but are not yet observed. If a look's frames are built in RAM rather than ROM, the sender fails closed to the marker.

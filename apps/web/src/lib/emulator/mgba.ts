@@ -89,6 +89,9 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	async importSave(name: string, save: Uint8Array): Promise<void> {
+		// Unload first: a running game writes its own save back to the file when it unloads,
+		// which would overwrite the import.
+		if (this.romName) this.mod.quitGame();
 		this.mod.FS.writeFile(saveNameFor(name), save);
 		await this.persist();
 		this.start(name);

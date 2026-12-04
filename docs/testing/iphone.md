@@ -18,12 +18,14 @@ On the iPhone:
 1. Settings → Profile Downloaded → Install.
 2. Settings → General → About → Certificate Trust Settings → enable full trust for the mkcert root.
 
-Run the production build over HTTPS:
+Run the production build over HTTPS, from the repo root. The server needs Postgres and exits if `DATABASE_URL` is not set:
 
 ```sh
+docker compose up -d db
 pnpm build
 cd apps/server
-PORT=8443 WEB_DIR=../web/build \
+DATABASE_URL='postgres://ut:ut@127.0.0.1:5433/ut?sslmode=disable' \
+  PORT=8443 WEB_DIR=../web/build \
   TLS_CERT=~/.unbound-certs/cert.pem TLS_KEY=~/.unbound-certs/key.pem \
   go run ./cmd/server
 ```
@@ -34,7 +36,7 @@ The mkcert root CA can sign certificates for any site, so keep `rootCA-key.pem` 
 
 ## Option B: an HTTPS tunnel
 
-A tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel.
+Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`TLS_KEY` line. Then a tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel.
 
 ## Device checklist (Phase 1 exit)
 
@@ -116,7 +118,7 @@ Production builds apply no gym recipe yet (they are unverified), so a phone shou
 
 ### Partner sprite check (pending)
 
-Both phones in one room, on the same map.
+Run the server as in Option A (the Phase 3 command above also works). Both phones in one room, on the same map.
 
 | Check | Result |
 |---|---|

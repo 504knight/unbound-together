@@ -117,4 +117,12 @@ Chrome `/dev/probe` on `overworld.state`, read from the page console with the pr
 | Object-event graphics info (layout) | `paletteTag` +0x02, `anims` +0x18, `images` +0x1C | 0x83A3BB0 (entry 0 of FireRed's pointer table 0x839FDB0) has the live sprite's `anims` and `images` and tag 0x1100. Eight more structs share those images with tags 0x1100 and 0x117B–0x1181 (looks that differ only by palette). | 0 refs to 0x839FDB0 as data: Unbound selects tables in code | **verified** (layout); the table route is **not used** |
 | Overworld palette tint | OBJ palette RAM | At 18:00, 21:00, 01:00 and 05:00 slot 0 no longer equals any ROM palette, so Unbound tints overworld sprites by time of day. A per-channel linear fit (`live = a·rom + b` over colours 1–15) of every table palette to the live slot picks tag 0x1100 every time: error 0–3.7 versus at least 392 for the next palette with different colours. | — | **verified** (one save, default look) |
 
-No RAM array maps OBJ palette slots to tags: neither IWRAM nor EWRAM has a 16-entry run of tags and 0xFFFF. ADR 0003 therefore resolves the palette by fitting colours, not by tag.
+No RAM array maps OBJ palette slots to tags: neither IWRAM nor EWRAM has a 16-entry run of tags and 0xFFFF.
+
+**Customised looks and `gPlttBufferUnfaded` (2026-12-04, owner's save with a customised boy).** The customised player uses the default sprite sheet (`images` 0x8EC0FF0, frame 0x8EF3EC8, VRAM equal), but colours 1–10 of OBJ palette slot 0 differ from every ROM palette: Unbound builds them in RAM. The only copies are 0x20373F8 and 0x20377F8, which are FireRed's `gPlttBufferUnfaded` (0x20371F8) and `gPlttBufferFaded` (0x20375F8) plus 0x200 (the OBJ half).
+
+| What | Address | Evidence | Status |
+|---|---|---|---|
+| `gPlttBufferUnfaded` | 0x20371F8, 0x400 bytes | Default look (fixture): OBJ slot 0 equals the ROM palette 0x8EF66C8 at 13:00 and at 21:00, while hardware slot 0 is tinted at 21:00. Customised look: slot 0 holds the custom colours. | **verified** (two looks) |
+
+ADR 0003 therefore sends these unfaded colours, and no longer fits palettes.

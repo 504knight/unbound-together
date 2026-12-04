@@ -104,7 +104,7 @@ Envelope: `{ protocol_version, seq, ack, sent_at_ms, oneof payload }`. Binary pr
 |---|---|---|
 | Session | `Hello/HelloAck`, `Auth`, `SessionResume/ResumeAck`, `Ping/Pong`, `Error` | reliable |
 | Room | `RoomCreate`, `RoomJoin`, `RoomLeave`, `RoomState`, `MemberPresence` | reliable |
-| Overworld | `PlayerStateUpdate{map, x, y, facing, movement, frame, sprite?}` (client sends on change, ≤10 Hz). `sprite` is ROM addresses only (ADR 0003); the receiver validates it and reads its own ROM | latest-wins, droppable |
+| Overworld | `PlayerStateUpdate{map, x, y, facing, movement, frame, sprite?}` (client sends on change, ≤10 Hz). `sprite` is the frame's ROM address plus the player's 16 colours (ADR 0003); the receiver validates it and reads the pixels from its own ROM | latest-wins, droppable |
 | Battle | `BattleRequest`, `BattleAccept/Decline`, `BattlePrepare{party_slots}`, `BattleStart{state_blob, rng, input_delay}`, `BattleInput{frame, keys}` (batched), `BattleChecksum{frame, hash}`, `BattleResult{outcome, slots}`, `BattleAbort{reason}` | reliable, ordered |
 | Campaign | `CampaignEvent` (server → clients), `CampaignSync{since}`, `CampaignAck{version}` | reliable |
 

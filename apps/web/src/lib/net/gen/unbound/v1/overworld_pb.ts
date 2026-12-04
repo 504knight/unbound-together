@@ -12,7 +12,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_overworld: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSKrAQoRUGxheWVyU3RhdGVVcGRhdGUSEQoJbWFwX2dyb3VwGAEgASgNEg8KB21hcF9udW0YAiABKA0SCQoBeBgDIAEoBRIJCgF5GAQgASgFEg4KBmZhY2luZxgFIAEoDRIQCghtb3ZlbWVudBgGIAEoDRINCgVmcmFtZRgHIAEoDRIrCgZzcHJpdGUYCCABKAsyGy51bmJvdW5kLnYxLk92ZXJ3b3JsZFNwcml0ZSJgCg9PdmVyd29ybGRTcHJpdGUSDQoFdGlsZXMYASABKA0SDwoHcGFsZXR0ZRgCIAEoDRINCgV3aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SDgoGaF9mbGlwGAUgASgIYgZwcm90bzM'
+		'Chp1bmJvdW5kL3YxL292ZXJ3b3JsZC5wcm90bxIKdW5ib3VuZC52MSKrAQoRUGxheWVyU3RhdGVVcGRhdGUSEQoJbWFwX2dyb3VwGAEgASgNEg8KB21hcF9udW0YAiABKA0SCQoBeBgDIAEoBRIJCgF5GAQgASgFEg4KBmZhY2luZxgFIAEoDRIQCghtb3ZlbWVudBgGIAEoDRINCgVmcmFtZRgHIAEoDRIrCgZzcHJpdGUYCCABKAsyGy51bmJvdW5kLnYxLk92ZXJ3b3JsZFNwcml0ZSJlCg9PdmVyd29ybGRTcHJpdGUSDQoFdGlsZXMYASABKA0SDQoFd2lkdGgYAyABKA0SDgoGaGVpZ2h0GAQgASgNEg4KBmhfZmxpcBgFIAEoCBIOCgZjb2xvcnMYBiABKAxKBAgCEANiBnByb3RvMw'
 	);
 
 /**
@@ -75,7 +75,8 @@ export const PlayerStateUpdateSchema: GenMessage<PlayerStateUpdate> =
 	messageDesc(file_unbound_v1_overworld, 0);
 
 /**
- * Untrusted: the receiver validates every field and reads ROM only.
+ * Untrusted: the receiver validates every field. Pixels come from the receiver's own ROM;
+ * colors are the sender's 16 palette colours (BGR555, 32 bytes), which players customise.
  *
  * @generated from message unbound.v1.OverworldSprite
  */
@@ -84,11 +85,6 @@ export type OverworldSprite = Message<'unbound.v1.OverworldSprite'> & {
 	 * @generated from field: uint32 tiles = 1;
 	 */
 	tiles: number;
-
-	/**
-	 * @generated from field: uint32 palette = 2;
-	 */
-	palette: number;
 
 	/**
 	 * @generated from field: uint32 width = 3;
@@ -104,6 +100,11 @@ export type OverworldSprite = Message<'unbound.v1.OverworldSprite'> & {
 	 * @generated from field: bool h_flip = 5;
 	 */
 	hFlip: boolean;
+
+	/**
+	 * @generated from field: bytes colors = 6;
+	 */
+	colors: Uint8Array;
 };
 
 /**

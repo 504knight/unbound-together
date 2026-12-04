@@ -9,12 +9,9 @@ const ANIMS = 0x08300000;
 const ANIM_CMDS = 0x08300100;
 const IMAGES = 0x08400000;
 const FRAMES = 0x08500000;
-const PAL_TABLE = 0x8eb9e9c;
-const PAL_A = 0x08600000;
-const PAL_B = 0x08600020;
-const PAL_ZERO = 0x08600040;
 const OBJ_VRAM = 0x06010000;
 const OBJ_PAL = 0x05000200;
+const OBJ_PAL_UNFADED = 0x20373f8;
 
 const frameAddr = (f: number) => FRAMES + f * 0x200;
 const frameBytes = (f: number) => Uint8Array.from({ length: 512 }, (_, i) => (f * 7 + i) & 0xff);
@@ -51,7 +48,7 @@ interface World {
 	showInVram: (f: number) => void;
 }
 
-function world(opts: { liveColours?: number[][]; images?: number } = {}): World {
+function world(opts: { colours?: number[][]; images?: number } = {}): World {
 	const mem = new Map<number, number>();
 	const put = (a: number, bytes: ArrayLike<number>) =>
 		Array.from(bytes).forEach((b, i) => mem.set(a + i, b));
@@ -70,14 +67,9 @@ function world(opts: { liveColours?: number[][]; images?: number } = {}): World 
 		put(IMAGES + f * 8, [...u32(frameAddr(f)), ...u16(512), 0, 0]);
 		put(frameAddr(f), frameBytes(f));
 	}
-	put(PAL_A, pal(COLOURS_A));
-	put(PAL_B, pal(COLOURS_B));
-	put(PAL_ZERO, new Uint8Array(32));
-	for (let k = 0; k < 255; k++) {
-		const data = k === 0 ? PAL_A : k === 1 ? PAL_B : PAL_ZERO;
-		put(PAL_TABLE + k * 8, [...u32(data), ...u16(0x1100 + k), 0, 0]);
-	}
-	put(OBJ_PAL, pal(opts.liveColours ?? COLOURS_A));
+	// The game's own colours sit in the unfaded buffer; hardware gets the time-of-day tint.
+	put(OBJ_PAL_UNFADED, pal(opts.colours ?? COLOURS_A));
+	put(OBJ_PAL, pal(tint(opts.colours ?? COLOURS_A)));
 
 	const read: Read = (a, n) => Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
 	const setFrame = (f: number, hFlip = false) => put(ANIM_CMDS, u32(f | (hFlip ? 1 << 22 : 0)));
@@ -85,27 +77,27 @@ function world(opts: { liveColours?: number[][]; images?: number } = {}): World 
 	return { mem, put, read, setFrame, showInVram };
 }
 
-const expected = (frame: number, hFlip: boolean): SpriteRef => ({
+const expected = (frame: number, hFlip: boolean, colours = COLOURS_A): SpriteRef => ({
 	tiles: frameAddr(frame),
-	palette: PAL_A,
+	colors: pal(colours),
 	width: 32,
 	height: 32,
 	hFlip
 });
 
 describe('SpriteReader', () => {
-	it("returns the current frame's tiles, palette, size and flip", () => {
+	it("returns the current frame's tiles, colours, size and flip", () => {
 		const w = world();
 		w.setFrame(4, true);
 		w.showInVram(4);
 		expect(new SpriteReader().read(w.read)).toEqual(expected(4, true));
 	});
 
-	it('finds the palette when the game has tinted it', () => {
-		const w = world({ liveColours: tint(COLOURS_A) });
+	it("takes the player's own (customised) colours, untinted", () => {
+		const w = world({ colours: COLOURS_B });
 		w.setFrame(2);
 		w.showInVram(2);
-		expect(new SpriteReader().read(w.read)).toEqual(expected(2, false));
+		expect(new SpriteReader().read(w.read)).toEqual(expected(2, false, COLOURS_B));
 	});
 
 	it('keeps the last good sprite while VRAM lags the frame by one', () => {
@@ -135,6 +127,14 @@ describe('SpriteReader', () => {
 		expect(reader.read(w.read)).toEqual(expected(5, false));
 	});
 
+	it('returns null for a blank frame (an invisible player), even though VRAM matches', () => {
+		const w = world();
+		w.put(frameAddr(4), new Uint8Array(512));
+		w.put(OBJ_VRAM, new Uint8Array(512));
+		w.setFrame(4);
+		expect(new SpriteReader().read(w.read)).toBeNull();
+	});
+
 	it('returns null when VRAM never matched the frame (guard)', () => {
 		const w = world();
 		w.setFrame(4);
@@ -144,18 +144,6 @@ describe('SpriteReader', () => {
 
 	it('returns null when a pointer is outside ROM', () => {
 		const w = world({ images: 0x02000000 });
-		w.setFrame(4);
-		w.showInVram(4);
-		expect(new SpriteReader().read(w.read)).toBeNull();
-	});
-
-	it('returns null when no palette fits confidently', () => {
-		const noise = Array.from({ length: 15 }, (_, i) => [
-			(i * 13) % 32,
-			(i * 17 + 5) % 32,
-			(i * 19) % 7
-		]);
-		const w = world({ liveColours: noise });
 		w.setFrame(4);
 		w.showInVram(4);
 		expect(new SpriteReader().read(w.read)).toBeNull();
@@ -174,7 +162,7 @@ describe('SpriteReader', () => {
 describe('validSpriteRef', () => {
 	const ok: SpriteRef = {
 		tiles: 0x08123450,
-		palette: 0x08123400,
+		colors: new Uint8Array(32),
 		width: 32,
 		height: 32,
 		hFlip: false
@@ -187,7 +175,6 @@ describe('validSpriteRef', () => {
 
 	it('rejects addresses outside ROM or misaligned', () => {
 		expect(validSpriteRef({ ...ok, tiles: 0x07fffffc })).toBe(false);
-		expect(validSpriteRef({ ...ok, palette: 0x0a000000 })).toBe(false);
 		expect(validSpriteRef({ ...ok, tiles: 0x08000002 })).toBe(false);
 		expect(validSpriteRef({ ...ok, tiles: 0x09ffff00 })).toBe(false); // runs past the end of ROM
 	});
@@ -198,5 +185,12 @@ describe('validSpriteRef', () => {
 		expect(validSpriteRef({ ...ok, hFlip: 1 })).toBe(false);
 		expect(validSpriteRef(null)).toBe(false);
 		expect(validSpriteRef({ ...ok, tiles: 1.5 })).toBe(false);
+	});
+
+	it('rejects colours that are not 16 BGR555 values', () => {
+		expect(validSpriteRef({ ...ok, colors: new Uint8Array(31) })).toBe(false);
+		expect(validSpriteRef({ ...ok, colors: new Uint8Array(64) })).toBe(false);
+		expect(validSpriteRef({ ...ok, colors: Array(32).fill(0) })).toBe(false);
+		expect(validSpriteRef({ ...ok, colors: undefined })).toBe(false);
 	});
 });

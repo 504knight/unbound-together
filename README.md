@@ -21,7 +21,14 @@ Production-like (one image, static app + Go server):
 docker compose up --build     # http://localhost:8080
 ```
 
-Or without Docker: `pnpm build`, then `cd apps/server && WEB_DIR=../web/build go run ./cmd/server`.
+Or run the server outside Docker. It still needs Postgres, and it exits if `DATABASE_URL` is not set:
+
+```sh
+docker compose up -d db
+pnpm build
+cd apps/server
+DATABASE_URL='postgres://ut:ut@127.0.0.1:5433/ut?sslmode=disable' WEB_DIR=../web/build go run ./cmd/server
+```
 
 To test on an iPhone you need HTTPS: see [docs/testing/iphone.md](docs/testing/iphone.md).
 

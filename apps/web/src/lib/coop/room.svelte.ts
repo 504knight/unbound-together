@@ -125,7 +125,7 @@ export class RoomController {
 		};
 	}
 
-	/** The partner's last valid sprite (ROM addresses), or null to draw the marker. */
+	/** The partner's current valid sprite, or null to draw the marker. */
 	partnerSprite(): SpriteRef | null {
 		return this.#cur && this.partner?.online ? this.#partnerSprite : null;
 	}
@@ -161,20 +161,18 @@ export class RoomController {
 				return;
 			case 'playerState': {
 				const { mapGroup, mapNum, x, y, facing, movement, sprite } = p.value;
-				const moved =
-					this.#cur && (this.#cur.state.mapGroup !== mapGroup || this.#cur.state.mapNum !== mapNum);
 				const incoming = sprite
 					? {
 							tiles: sprite.tiles,
-							palette: sprite.palette,
+							colors: sprite.colors,
 							width: sprite.width,
 							height: sprite.height,
 							hFlip: sprite.hFlip
 						}
 					: undefined;
-				// Untrusted: keep the last good sprite through gaps, but not across a map change.
-				if (validSpriteRef(incoming)) this.#partnerSprite = incoming;
-				else if (moved) this.#partnerSprite = null;
+				// Untrusted. The sender already covers its own VRAM lag, so an update without a
+				// valid sprite means none: fall back to the marker rather than keep a stale look.
+				this.#partnerSprite = validSpriteRef(incoming) ? incoming : null;
 				const state = { mapGroup, mapNum, x, y, facing, movement };
 				// A sprite-only update (walk frame mid-step) must not restart the interpolation.
 				if (this.#cur && samePlace(state, this.#cur.state)) return;

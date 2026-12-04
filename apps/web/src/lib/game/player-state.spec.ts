@@ -35,7 +35,13 @@ describe('readPlayerState', () => {
 
 describe('samePlayerState', () => {
 	it('sees a change of sprite frame on the same tile', () => {
-		const sprite = { tiles: 0x08ef3ec8, palette: 0x08ef66c8, width: 32, height: 32, hFlip: false };
+		const sprite = {
+			tiles: 0x08ef3ec8,
+			colors: new Uint8Array(32),
+			width: 32,
+			height: 32,
+			hFlip: false
+		};
 		expect(samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite } })).toBe(true);
 		expect(
 			samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite, tiles: 0x08ef40c8 } })
@@ -43,6 +49,17 @@ describe('samePlayerState', () => {
 		expect(samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite, hFlip: true } })).toBe(
 			false
 		);
+		const recoloured = new Uint8Array(32);
+		recoloured[2] = 1;
+		expect(
+			samePlayerState({ ...at, sprite }, { ...at, sprite: { ...sprite, colors: recoloured } })
+		).toBe(false);
+		expect(
+			samePlayerState(
+				{ ...at, sprite },
+				{ ...at, sprite: { ...sprite, colors: new Uint8Array(32) } }
+			)
+		).toBe(true);
 		expect(samePlayerState({ ...at, sprite }, at)).toBe(false);
 	});
 
