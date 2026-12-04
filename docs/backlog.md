@@ -14,7 +14,6 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From Plan B (2026-12-04)
 
-- [ ] **Lint drift from earlier phases.** `prettier --check` fails on 26 older files, and `eslint .` reports 23 errors in 8 files that predate Phase 3 (`mgba.ts`, `+page.svelte` `svelte:window` handlers, `session.spec.ts`, `intake.spec.ts`, `saves/store.ts`, `service-worker.ts`, the dev pages). Run `prettier --write` in a commit of its own, and fix the errors.
 - [ ] **Invite codes use `byte % 31`**, a slight bias over 31⁶ codes. Use rejection sampling if codes ever need to be unguessable.
 - [ ] **Overlay smoothness is checked by unit tests only.** The desktop check used still screenshots. Check by eye on the phones that the marker moves smoothly while walking and running.
 - [ ] **Native partner sprite** (ADR 0002): needs a collision-free object and a save-safe path. Revisit after Phase 4 if wanted.

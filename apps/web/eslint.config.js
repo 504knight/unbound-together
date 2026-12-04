@@ -18,7 +18,10 @@ export default defineConfig(
 	svelte.configs.prettier,
 	{
 		languageOptions: {
-			parserOptions: { projectService: true },
+			parserOptions: {
+				// The service worker has its own lib (webworker), so tsconfig excludes it.
+				projectService: { allowDefaultProject: ['src/service-worker.ts'] }
+			},
 			globals: { ...globals.browser, ...globals.node }
 		},
 		rules: {

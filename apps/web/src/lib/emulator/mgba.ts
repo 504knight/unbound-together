@@ -36,7 +36,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 			);
 		}
 		const { default: factory } = await import('@unbound-together/mgba-wasm');
-		this.m = (await factory({ canvas })) as Module;
+		this.m = await factory({ canvas });
 		await this.m.FSInit();
 		// We own input (touch + keyboard) so every key reaches the core through one path.
 		this.m.toggleInput(false);
@@ -172,6 +172,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	/** The core is interrupted inside the save; a running game keeps running. */
+	// eslint-disable-next-line @typescript-eslint/require-await -- async so a refused call rejects instead of throwing
 	async saveStateBytes(): Promise<Uint8Array> {
 		const path = this.transferStatePath();
 		if (!this.mod.utSaveStateSlot(TRANSFER_SLOT)) throw new Error('Save state failed');
@@ -180,6 +181,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		return bytes;
 	}
 
+	// eslint-disable-next-line @typescript-eslint/require-await -- async so a refused call rejects instead of throwing
 	async loadStateBytes(state: Uint8Array): Promise<void> {
 		const path = this.transferStatePath();
 		this.mod.FS.writeFile(path, state);
@@ -196,15 +198,19 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		return `${STATES}/${baseName(this.romName)}.ss${TRANSFER_SLOT}`;
 	}
 
+	private async persistAndNotify(): Promise<void> {
+		await this.persist();
+		const save = this.exportSave();
+		if (save && this.romName) for (const cb of this.saveListeners) cb(save);
+	}
+
 	private handleSaveWritten(): void {
 		for (const cb of this.flushListeners) cb();
 		// The core may write the save in several chunks; settle before persisting.
 		if (this.persistTimer) clearTimeout(this.persistTimer);
-		this.persistTimer = setTimeout(async () => {
+		this.persistTimer = setTimeout(() => {
 			this.persistTimer = null;
-			await this.persist();
-			const save = this.exportSave();
-			if (save && this.romName) for (const cb of this.saveListeners) cb(save);
+			void this.persistAndNotify();
 		}, 500);
 	}
 }

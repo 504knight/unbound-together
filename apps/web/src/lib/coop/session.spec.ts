@@ -25,9 +25,10 @@ function setup(
 		},
 		writeBytes: () => {},
 		setKeys: (m: number) => keys.push(m),
-		stepFrames: async () => {
+		stepFrames: () => {
 			steps++;
 			onStep?.(session);
+			return Promise.resolve();
 		}
 	} as unknown as EmulatorDebug;
 	const session = new CoopSession(role, {

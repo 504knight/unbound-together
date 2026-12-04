@@ -293,7 +293,7 @@
 			});
 			send({ t: 'hello', role: me, romSha1: sha });
 			status = 'Waiting for the partner window…';
-			requestAnimationFrame(loop);
+			requestAnimationFrame(() => void loop());
 		} catch (e) {
 			status = `Stopped: ${e instanceof Error ? e.message : String(e)}`;
 		}
@@ -427,7 +427,7 @@
 			phase = session.phase;
 			return;
 		}
-		requestAnimationFrame(loop);
+		requestAnimationFrame(() => void loop());
 	}
 
 	const hexOf = (m: Uint8Array) => Array.from(m, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -484,7 +484,7 @@
 		const own = Array.from({ length: 6 }, (_, i) =>
 			core.readBytes(guestPartyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE)
 		);
-		let wrote = 'not attempted';
+		let wrote: string;
 		try {
 			const merged = writeBack(own, mine);
 			merged.forEach((m, i) => core.writeBytes(guestPartyAddress + i * PARTY_MON_SIZE, m));
@@ -550,7 +550,10 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+<svelte:window
+	onkeydown={(e: KeyboardEvent) => onKey(e, true)}
+	onkeyup={(e: KeyboardEvent) => onKey(e, false)}
+/>
 
 {#if enabled}
 	<main>

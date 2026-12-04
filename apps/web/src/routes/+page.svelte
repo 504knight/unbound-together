@@ -287,8 +287,8 @@
 </script>
 
 <svelte:window
-	onkeydown={(e) => onKey(e, true)}
-	onkeyup={(e) => onKey(e, false)}
+	onkeydown={(e: KeyboardEvent) => onKey(e, true)}
+	onkeyup={(e: KeyboardEvent) => onKey(e, false)}
 	ononline={() => room?.checkAlive()}
 />
 <svelte:document onvisibilitychange={onVisibility} />
