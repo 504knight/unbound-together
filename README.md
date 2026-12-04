@@ -47,12 +47,18 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `ma
   - `packages/mgba-wasm/dist` was built from the current patches (`pnpm ci:wasm`).
 - **server**: gofmt and go vet (`pnpm lint:go`), then `go test -race ./...` against a Postgres service.
 
-To run the same locally: `pnpm lint && pnpm lint:go && pnpm check && pnpm test`. The Go DB tests need `docker compose up -d db` and `UT_TEST_DATABASE_URL`; without it they skip.
+To run the same locally: `pnpm lint && pnpm lint:go && pnpm check && pnpm test && pnpm ci:generated && pnpm ci:wasm`. The Go DB tests need `docker compose up -d db` and `UT_TEST_DATABASE_URL`; without it they skip.
 
 Claude Code sessions in this repo use the hooks in `.claude/settings.json`:
 
 - **After each edit:** prettier or gofmt formats the edited file.
-- **When the agent stops:** eslint, svelte-check, gofmt and go vet run on the files changed since `HEAD`. Errors go back to the agent to fix. The hooks don't run tests. Review or turn them off with `/hooks`.
+- **When the agent stops:** eslint, gofmt and go vet run on the files that session edited, whether committed or not. svelte-check runs on the whole app. Errors go back to the agent to fix.
+  - Your own uncommitted files are left alone.
+  - The hooks don't run tests.
+  - Review or turn them off with `/hooks`.
+  - Test the hooks themselves with `scripts/hooks/test-hooks.sh`.
+
+Owner setup, once: in GitHub, go to Settings → Branches, protect `main`, and make the **web** and **server** checks required.
 
 ## Layout
 
