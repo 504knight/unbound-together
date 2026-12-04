@@ -27,6 +27,9 @@ var (
 	ErrBadRom        = errors.New("rom_sha1 must be 40 lowercase hex characters")
 	ErrUnknownToken  = errors.New("unknown token")
 	ErrResumeExpired = errors.New("resume grace period has passed")
+	// ErrSessionReplaced: a newer session of the same user replaced this one (the game was
+	// opened elsewhere). The client must stop rather than take the session back.
+	ErrSessionReplaced = errors.New("session replaced by a newer one")
 )
 
 var romPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -52,7 +55,14 @@ type Store struct {
 	byToken  map[[32]byte]*Session
 	byResume map[[32]byte]*Session
 	byUser   map[string]*Session
+	// replaced holds resume-token hashes of replaced sessions and when they were replaced,
+	// so a device that slept through a takeover is told so. Lost on restart, by design:
+	// then nobody else holds the session and the device may say Hello again.
+	replaced map[[32]byte]time.Time
 }
+
+// ReplacedMemory is how long a replaced session's resume token is remembered.
+const ReplacedMemory = 24 * time.Hour
 
 func NewStore(now func() time.Time) *Store {
 	return &Store{
@@ -61,6 +71,7 @@ func NewStore(now func() time.Time) *Store {
 		byToken:  map[[32]byte]*Session{},
 		byResume: map[[32]byte]*Session{},
 		byUser:   map[string]*Session{},
+		replaced: map[[32]byte]time.Time{},
 	}
 }
 
@@ -108,6 +119,7 @@ func (s *Store) Create(userID, displayName, romSHA1 string) (sess *Session, toke
 	defer s.mu.Unlock()
 	if old, ok := s.byUser[userID]; ok {
 		s.removeLocked(old)
+		s.replaced[old.resumeHash] = s.now()
 	}
 	s.byUser[userID] = sess
 	s.byID[sess.ID] = sess
@@ -131,7 +143,11 @@ func (s *Store) Resume(resumeToken string, lastSeq uint64) (*Session, []*pb.Enve
 	s.mu.Lock()
 	sess, ok := s.byResume[hashToken(resumeToken)]
 	if !ok {
+		_, wasReplaced := s.replaced[hashToken(resumeToken)]
 		s.mu.Unlock()
+		if wasReplaced {
+			return nil, nil, ErrSessionReplaced
+		}
 		return nil, nil, ErrUnknownToken
 	}
 	defer s.mu.Unlock()
@@ -159,6 +175,11 @@ func (s *Store) Sweep() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var removed []string
+	for h, at := range s.replaced {
+		if s.now().Sub(at) > ReplacedMemory {
+			delete(s.replaced, h)
+		}
+	}
 	for _, sess := range s.byID {
 		if !sess.online && s.now().Sub(sess.offlineSince) > ResumeGrace {
 			s.removeLocked(sess)

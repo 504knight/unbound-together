@@ -34,33 +34,38 @@ const (
 	ErrorCode_ERROR_CODE_ROM_MISMATCH    ErrorCode = 7
 	ErrorCode_ERROR_CODE_NOT_IN_ROOM     ErrorCode = 8
 	ErrorCode_ERROR_CODE_RESUME_EXPIRED  ErrorCode = 9
+	// The resume token belongs to a session that a newer Hello of the same player replaced
+	// (the game was opened in another tab or device). The client stops instead of taking over.
+	ErrorCode_ERROR_CODE_SESSION_REPLACED ErrorCode = 10
 )
 
 // Enum value maps for ErrorCode.
 var (
 	ErrorCode_name = map[int32]string{
-		0: "ERROR_CODE_UNSPECIFIED",
-		1: "ERROR_CODE_BAD_VERSION",
-		2: "ERROR_CODE_BAD_MESSAGE",
-		3: "ERROR_CODE_UNAUTHENTICATED",
-		4: "ERROR_CODE_RATE_LIMITED",
-		5: "ERROR_CODE_ROOM_NOT_FOUND",
-		6: "ERROR_CODE_ROOM_FULL",
-		7: "ERROR_CODE_ROM_MISMATCH",
-		8: "ERROR_CODE_NOT_IN_ROOM",
-		9: "ERROR_CODE_RESUME_EXPIRED",
+		0:  "ERROR_CODE_UNSPECIFIED",
+		1:  "ERROR_CODE_BAD_VERSION",
+		2:  "ERROR_CODE_BAD_MESSAGE",
+		3:  "ERROR_CODE_UNAUTHENTICATED",
+		4:  "ERROR_CODE_RATE_LIMITED",
+		5:  "ERROR_CODE_ROOM_NOT_FOUND",
+		6:  "ERROR_CODE_ROOM_FULL",
+		7:  "ERROR_CODE_ROM_MISMATCH",
+		8:  "ERROR_CODE_NOT_IN_ROOM",
+		9:  "ERROR_CODE_RESUME_EXPIRED",
+		10: "ERROR_CODE_SESSION_REPLACED",
 	}
 	ErrorCode_value = map[string]int32{
-		"ERROR_CODE_UNSPECIFIED":     0,
-		"ERROR_CODE_BAD_VERSION":     1,
-		"ERROR_CODE_BAD_MESSAGE":     2,
-		"ERROR_CODE_UNAUTHENTICATED": 3,
-		"ERROR_CODE_RATE_LIMITED":    4,
-		"ERROR_CODE_ROOM_NOT_FOUND":  5,
-		"ERROR_CODE_ROOM_FULL":       6,
-		"ERROR_CODE_ROM_MISMATCH":    7,
-		"ERROR_CODE_NOT_IN_ROOM":     8,
-		"ERROR_CODE_RESUME_EXPIRED":  9,
+		"ERROR_CODE_UNSPECIFIED":      0,
+		"ERROR_CODE_BAD_VERSION":      1,
+		"ERROR_CODE_BAD_MESSAGE":      2,
+		"ERROR_CODE_UNAUTHENTICATED":  3,
+		"ERROR_CODE_RATE_LIMITED":     4,
+		"ERROR_CODE_ROOM_NOT_FOUND":   5,
+		"ERROR_CODE_ROOM_FULL":        6,
+		"ERROR_CODE_ROM_MISMATCH":     7,
+		"ERROR_CODE_NOT_IN_ROOM":      8,
+		"ERROR_CODE_RESUME_EXPIRED":   9,
+		"ERROR_CODE_SESSION_REPLACED": 10,
 	}
 )
 
@@ -510,7 +515,7 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\tclient_ms\x18\x01 \x01(\x03R\bclientMs\"L\n" +
 	"\x05Error\x12)\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x15.unbound.v1.ErrorCodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage*\xad\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage*\xce\x02\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ERROR_CODE_BAD_VERSION\x10\x01\x12\x1a\n" +
@@ -521,7 +526,9 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\x14ERROR_CODE_ROOM_FULL\x10\x06\x12\x1b\n" +
 	"\x17ERROR_CODE_ROM_MISMATCH\x10\a\x12\x1a\n" +
 	"\x16ERROR_CODE_NOT_IN_ROOM\x10\b\x12\x1d\n" +
-	"\x19ERROR_CODE_RESUME_EXPIRED\x10\tb\x06proto3"
+	"\x19ERROR_CODE_RESUME_EXPIRED\x10\t\x12\x1f\n" +
+	"\x1bERROR_CODE_SESSION_REPLACED\x10\n" +
+	"b\x06proto3"
 
 var (
 	file_unbound_v1_session_proto_rawDescOnce sync.Once

@@ -136,7 +136,19 @@ func TestCreateReplacesTheUsersOlderSession(t *testing.T) {
 	if _, ok := s.ByToken(oldToken); ok {
 		t.Fatal("the replaced session's token still works")
 	}
+	if _, _, err := s.Resume(oldResume, 0); !errors.Is(err, ErrSessionReplaced) {
+		t.Fatalf("resuming the replaced session: err = %v, want ErrSessionReplaced", err)
+	}
+}
+
+func TestReplacedTokensAreForgottenAfterAWhile(t *testing.T) {
+	c := &clock{time.Unix(0, 0)}
+	s := NewStore(c.now)
+	_, _, oldResume, _ := s.Create("u-ash", "Ash", rom)
+	s.Create("u-ash", "Ash", rom)
+	c.t = c.t.Add(ReplacedMemory + time.Second)
+	s.Sweep()
 	if _, _, err := s.Resume(oldResume, 0); !errors.Is(err, ErrUnknownToken) {
-		t.Fatalf("resuming the replaced session: err = %v, want ErrUnknownToken", err)
+		t.Fatalf("err = %v, want ErrUnknownToken once the tombstone is swept", err)
 	}
 }

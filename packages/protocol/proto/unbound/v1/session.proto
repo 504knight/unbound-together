@@ -53,6 +53,9 @@ enum ErrorCode {
   ERROR_CODE_ROM_MISMATCH = 7;
   ERROR_CODE_NOT_IN_ROOM = 8;
   ERROR_CODE_RESUME_EXPIRED = 9;
+  // The resume token belongs to a session that a newer Hello of the same player replaced
+  // (the game was opened in another tab or device). The client stops instead of taking over.
+  ERROR_CODE_SESSION_REPLACED = 10;
 }
 
 message Error {

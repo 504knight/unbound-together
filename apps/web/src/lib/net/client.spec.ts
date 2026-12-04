@@ -193,6 +193,47 @@ describe('NetClient', () => {
 		expect(s.last().sent[0].payload.case).toBe('hello');
 	});
 
+	it('stops when its resume finds the session replaced (opened elsewhere while asleep)', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.SESSION_REPLACED, message: '' } as never
+		});
+		s.last().drop(1008);
+		expect(s.client.state).toBe('room-lost');
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(2);
+	});
+
+	it('counts seq from the new session after falling back to Hello', () => {
+		const s = online();
+		s.store.set('ut-user', 'me-token');
+		s.last().deliver({ case: 'pong', value: {} as never }, 40);
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
+		});
+		s.last().drop(1008);
+		s.advance(RECONNECT_MS[1]);
+		s.last().onopen?.();
+		s.last().deliver({ case: 'helloAck', value: { resumeToken: 'r2' } as never }, 1);
+		s.last().deliver({ case: 'roomState', value: { inviteCode: 'ABC234' } as never }, 2);
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'sessionResume',
+			value: { resumeToken: 'r2', lastSeq: 2n }
+		});
+	});
+
 	it('stops when the game was opened elsewhere instead of taking the session back', () => {
 		const s = online();
 		s.store.set('ut-user', 'me-token');

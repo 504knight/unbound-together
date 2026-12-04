@@ -5,7 +5,8 @@
  * session (grace expired or server restarted), a player with a stored identity (ut-user)
  * says Hello again and the server puts them back in their room; without one the state
  * becomes `room-lost` and the player continues solo. A takeover (the game opened in
- * another tab or device) always ends in `room-lost`, so two tabs never fight.
+ * another tab or device) ends in `room-lost` for the older client: told by close code 1008
+ * while online, or by SESSION_REPLACED when it resumes later, so it never takes the session back.
  */
 import { create } from '@bufbuild/protobuf';
 import { decode, encode, PROTOCOL_MAJOR, type Envelope } from './codec';
@@ -201,6 +202,7 @@ export class NetClient {
 		const p = env.payload;
 		switch (p.case) {
 			case 'helloAck':
+				this.#lastSeq = env.seq; // a new session numbers its messages from the start
 				this.#resumeToken = p.value.resumeToken;
 				if (p.value.userToken) this.deps.storage.setItem(USER_TOKEN_KEY, p.value.userToken);
 				this.#save({
@@ -218,7 +220,8 @@ export class NetClient {
 				break;
 			case 'error':
 				// Only a failed resume loses the session; e.g. a mistyped invite code does not.
-				if (
+				if (p.value.code === ErrorCode.SESSION_REPLACED) this.#stop('room-lost');
+				else if (
 					this.#state === 'reconnecting' &&
 					(p.value.code === ErrorCode.RESUME_EXPIRED || p.value.code === ErrorCode.UNAUTHENTICATED)
 				) {

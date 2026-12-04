@@ -40,13 +40,13 @@ const (
 )
 
 type Gateway struct {
-	log      *slog.Logger
-	users    *users.Store
-	sessions *session.Store
+	log       *slog.Logger
+	users     *users.Store
+	sessions  *session.Store
 	rooms     *room.Rooms
 	campaigns *campaign.Log
 	now       func() time.Time
-	origins  []string
+	origins   []string
 
 	mu    sync.Mutex
 	conns map[string]*conn // by user ID: one live connection per player
@@ -196,6 +196,9 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	sess, missed, err := g.sessions.Resume(res.ResumeToken, res.LastSeq)
 	if err != nil {
 		g.sendMu.Unlock()
+		if errors.Is(err, session.ErrSessionReplaced) {
+			return nil, reject(pb.ErrorCode_ERROR_CODE_SESSION_REPLACED, "opened elsewhere")
+		}
 		if errors.Is(err, session.ErrResumeExpired) {
 			return nil, reject(pb.ErrorCode_ERROR_CODE_RESUME_EXPIRED, "session expired; join the room again")
 		}

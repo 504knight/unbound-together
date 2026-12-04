@@ -2,8 +2,8 @@ package gateway
 
 import (
 	"context"
-	"fmt"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -15,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
-	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/campaign"
 	"unbound-together/server/internal/db/dbtest"
+	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/room"
 	"unbound-together/server/internal/session"
 	"unbound-together/server/internal/users"
@@ -289,6 +289,21 @@ func TestSameUserTokenIsOneUserAndTheOldConnectionCloses(t *testing.T) {
 	}
 	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatalf("older connection: err = %v, want close %v (opened elsewhere)", err, websocket.StatusPolicyViolation)
+	}
+}
+
+// A device that was asleep when the player opened the game elsewhere must not take the
+// session back: its resume is answered SESSION_REPLACED, not "unknown session".
+func TestResumeOfAReplacedSessionSaysReplaced(t *testing.T) {
+	url := startServer(t)
+	first, ack := hello(t, url, "Ash")
+	first.ws.Close(websocket.StatusNormalClosure, "phone asleep")
+	helloAs(t, url, "Ash", ack.UserToken)
+
+	stale := dial(t, url)
+	stale.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{ResumeToken: ack.ResumeToken}}})
+	if e := stale.must(2 * time.Second).GetError(); e.GetCode() != pb.ErrorCode_ERROR_CODE_SESSION_REPLACED {
+		t.Fatalf("stale resume: got %v, want SESSION_REPLACED", e)
 	}
 }
 
