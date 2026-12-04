@@ -107,6 +107,22 @@ describe('CampaignApplier', () => {
 		expect(g.acks).toEqual([1]);
 	});
 
+	it('acks only events applied before the save was flushed', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'a'));
+		await applier.tick();
+		applier.saveFlushed();
+		// The menu closed and the next event applied before the app processed the save.
+		applier.receive(ev(2, 'b'));
+		await applier.tick();
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+		expect(applier.state).toMatchObject({ applied: 2, acked: 1 });
+		applier.saveFlushed();
+		applier.saveWritten();
+		expect(g.acks).toEqual([1, 2]);
+	});
+
 	it('reports what it wrote, not what was already there', async () => {
 		const labels: string[] = [];
 		const { g, applier } = game({ onApplied: (label) => labels.push(label) });

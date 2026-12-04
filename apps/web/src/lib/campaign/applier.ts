@@ -42,6 +42,8 @@ export class CampaignApplier {
 	#applied = 0;
 	#blocked: ApplierState['blocked'] = null;
 	#busy = false;
+	/** `applied` when the core last flushed the save: later writes aren't in that save. */
+	#savedUpTo: number | null = null;
 	readonly #events = new Map<number, CampaignEventIn>();
 
 	constructor(private readonly deps: ApplierDeps) {}
@@ -96,18 +98,31 @@ export class CampaignApplier {
 	}
 
 	/**
-	 * The game wrote its save. Acks every applied event whose marker is still set, in order;
-	 * from the first one whose marker is gone (an older state was loaded), events apply again.
+	 * The core flushed the game's save (call it synchronously from that callback). Events
+	 * applied after this point are not in that save, so saveWritten won't ack them. The
+	 * game is saving from its menu, never at a safe point, so nothing applies between the
+	 * game's own write and this flush in practice.
+	 */
+	saveFlushed(): void {
+		this.#savedUpTo ??= this.#applied;
+	}
+
+	/**
+	 * The save has settled. Acks every event applied before the flush whose marker is still
+	 * set, in order; from the first one whose marker is gone (an older state was loaded),
+	 * events apply again.
 	 */
 	saveWritten(): void {
+		const upTo = this.#savedUpTo ?? this.#applied;
+		this.#savedUpTo = null;
 		let saved = this.#acked;
-		while (saved < this.#applied) {
+		while (saved < upTo) {
 			const e = this.#events.get(saved + 1);
 			const recipe = e && this.deps.recipes.get(e.recipeId);
 			if (!recipe || !readFlag(this.deps.read, recipe.marker)) break;
 			saved++;
 		}
-		this.#applied = saved;
+		if (saved < upTo) this.#applied = saved;
 		if (saved > this.#acked) {
 			this.#acked = saved;
 			this.deps.sendAck(saved);

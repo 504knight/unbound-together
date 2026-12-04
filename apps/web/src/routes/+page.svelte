@@ -61,6 +61,7 @@
 			mode = 'setup';
 			return;
 		}
+		core.onSaveFlushed(() => room?.campaign?.saveFlushed());
 		core.onSaveWritten((save) => {
 			void addBackup(save, 'auto');
 			room?.campaign?.saveWritten();
