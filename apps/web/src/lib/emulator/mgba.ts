@@ -124,6 +124,7 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 	}
 
 	setStepped(on: boolean): void {
+		if (this.stepping) throw new Error('A step is in flight');
 		if (!this.mod.utSetStepped(on)) throw new Error('The game is not running yet');
 		this.stepped = on;
 	}
@@ -160,42 +161,29 @@ export class MgbaCore implements EmulatorCore, EmulatorDebug {
 		this.mod.utSetRtcFakeEpoch(epochMs);
 	}
 
+	/** The core is interrupted inside the save; a running game keeps running. */
 	async saveStateBytes(): Promise<Uint8Array> {
 		const path = this.transferStatePath();
-		return this.withCoreHalted(() => {
-			if (!this.mod.saveStateSlot(TRANSFER_SLOT)) throw new Error('Save state failed');
-			const bytes = this.mod.FS.readFile(path);
-			this.mod.FS.unlink(path);
-			return bytes;
-		});
+		if (!this.mod.utSaveStateSlot(TRANSFER_SLOT)) throw new Error('Save state failed');
+		const bytes = this.mod.FS.readFile(path);
+		this.mod.FS.unlink(path);
+		return bytes;
 	}
 
 	async loadStateBytes(state: Uint8Array): Promise<void> {
 		const path = this.transferStatePath();
-		this.withCoreHalted(() => {
-			this.mod.FS.writeFile(path, state);
-			try {
-				if (!this.mod.loadStateSlot(TRANSFER_SLOT)) throw new Error('Load state failed');
-			} finally {
-				this.mod.FS.unlink(path);
-			}
-		});
+		this.mod.FS.writeFile(path, state);
+		try {
+			if (!this.mod.utLoadStateSlot(TRANSFER_SLOT)) throw new Error('Load state failed');
+		} finally {
+			this.mod.FS.unlink(path);
+		}
 	}
 
 	private transferStatePath(): string {
+		if (this.stepping) throw new Error('A step is in flight');
 		if (!this.romName) throw new Error('No game is running');
 		return `${STATES}/${baseName(this.romName)}.ss${TRANSFER_SLOT}`;
-	}
-
-	/** Upstream state slots touch the core from this thread, so the core must not be running. */
-	private withCoreHalted<T>(fn: () => T): T {
-		if (this.stepped) return fn();
-		this.mod.pauseGame();
-		try {
-			return fn();
-		} finally {
-			this.mod.resumeGame();
-		}
 	}
 
 	private handleSaveWritten(): void {

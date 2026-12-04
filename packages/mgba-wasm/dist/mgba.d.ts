@@ -259,6 +259,12 @@ declare namespace mGBA {
     /** Unbound Together: run the cartridge clock from `epochMs` advancing with emulated frames. */
     utSetRtcFakeEpoch(epochMs: number): void;
 
+    /** Unbound Together: save a state slot with the core thread interrupted. */
+    utSaveStateSlot(slot: number): boolean;
+
+    /** Unbound Together: load a state slot with the core thread interrupted. */
+    utLoadStateSlot(slot: number): boolean;
+
     // custom methods from preamble
     /**
      * Attempts to automatically load cheats for the currently loaded game.

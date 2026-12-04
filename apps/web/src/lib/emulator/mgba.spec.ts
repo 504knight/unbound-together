@@ -61,6 +61,25 @@ describe('MgbaCore.stepFrames', () => {
 		await first;
 	});
 
+	it('refuses to leave stepped mode while a step is in flight', async () => {
+		const core = coreWith(fakeModule(1));
+		core.setStepped(true);
+		const step = core.stepFrames(30);
+		expect(() => core.setStepped(false)).toThrow(/in flight/);
+		await step;
+		core.setStepped(false);
+	});
+
+	it('rejects state save and load while a step is in flight', async () => {
+		const core = coreWith(fakeModule(1));
+		(core as unknown as { romName: string }).romName = 'unbound.gba';
+		core.setStepped(true);
+		const step = core.stepFrames(30);
+		await expect(core.saveStateBytes()).rejects.toThrow(/in flight/);
+		await expect(core.loadStateBytes(new Uint8Array(1))).rejects.toThrow(/in flight/);
+		await step;
+	});
+
 	it('times out instead of hanging when the core never finishes', async () => {
 		const mod = fakeModule();
 		const core = coreWith(mod);
