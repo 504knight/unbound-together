@@ -182,6 +182,24 @@ describe('NetClient', () => {
 		expect(s.last().sent.map((e) => e.payload.case)).toEqual(['sessionResume', 'roomJoin']);
 	});
 
+	it('sends the stored player token in Hello and stores a new one', () => {
+		const s = setup();
+		s.store.set('ut-user', 'old-token');
+		s.client.connect('Ash', ROM);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'hello',
+			value: { userToken: 'old-token' }
+		});
+		s.last().deliver({ case: 'helloAck', value: { resumeToken: 'r', userToken: '' } as never }, 1);
+		expect(s.store.get('ut-user')).toBe('old-token');
+		s.last().deliver(
+			{ case: 'helloAck', value: { resumeToken: 'r', userToken: 'new-token' } as never },
+			2
+		);
+		expect(s.store.get('ut-user')).toBe('new-token');
+	});
+
 	it('remembers the session and room code under ut-net', () => {
 		const s = online();
 		s.last().deliver(

@@ -103,3 +103,46 @@ describe('RoomController', () => {
 		expect(s.sent.filter((p) => p.case === 'playerState')).toHaveLength(2);
 	});
 });
+
+describe('RoomController campaign', () => {
+	function withCampaign() {
+		const f = fakeNet();
+		const made: { status: unknown[]; events: unknown[] }[] = [];
+		const room = new RoomController(f.net, () => 0);
+		room.useCampaign(() => {
+			const sink = { status: [] as unknown[], events: [] as unknown[] };
+			made.push(sink);
+			return {
+				status: (st: unknown) => void sink.status.push(st),
+				receive: (e: unknown) => void sink.events.push(e)
+			} as never;
+		});
+		f.deliver({ case: 'helloAck', value: { userId: 'me' } as never });
+		return { ...f, room, made };
+	}
+
+	it('makes one applier per room and forwards the campaign messages to it', () => {
+		const s = withCampaign();
+		s.deliver({ case: 'roomState', value: { inviteCode: 'ABC234', members: [me] } as never });
+		s.deliver({ case: 'campaignStatus', value: { headVersion: 2n, ackedVersion: 1n } as never });
+		s.deliver({
+			case: 'campaignEvent',
+			value: { version: 2n, eventId: 'gym:1', recipeId: 'gym-1' } as never
+		});
+		s.deliver({ case: 'roomState', value: { inviteCode: 'ABC234', members: [me, pal] } as never });
+		expect(s.made).toHaveLength(1);
+		expect(s.made[0].status).toEqual([{ head: 2, acked: 1 }]);
+		expect(s.made[0].events).toEqual([{ version: 2, eventId: 'gym:1', recipeId: 'gym-1' }]);
+
+		s.deliver({ case: 'roomState', value: { inviteCode: 'XYZ789', members: [me] } as never });
+		expect(s.made).toHaveLength(2);
+		s.deliver({ case: 'roomState', value: { inviteCode: '', members: [] } as never });
+		expect(s.room.campaign).toBeNull();
+	});
+
+	it('sends acks as CampaignAck', () => {
+		const s = withCampaign();
+		s.room.ackCampaign(3);
+		expect(s.sent).toContainEqual({ case: 'campaignAck', value: { appliedVersion: 3n } });
+	});
+});

@@ -2,6 +2,7 @@
  * The co-op room as the UI sees it: connection state, members, invite code, errors in
  * plain words, and the partner's latest positions for the overlay. Wraps a NetClient.
  */
+import type { CampaignApplier } from '../campaign/applier';
 import type { PlayerState } from '../game/player-state';
 import type { ConnState, NetClient } from '../net/client';
 import type { Envelope } from '../net/codec';
@@ -28,6 +29,9 @@ export class RoomController {
 	code = $state('');
 	members: RoomMember[] = $state([]);
 	error = $state('');
+	/** The shared-progress applier for the current room's campaign (see useCampaign). */
+	campaign: CampaignApplier | null = $state(null);
+	#makeCampaign: (() => CampaignApplier) | null = null;
 	readonly partner: RoomMember | null = $derived(
 		this.members.find((m) => m.userId !== this.userId) ?? null
 	);
@@ -75,6 +79,16 @@ export class RoomController {
 		this.net.send({ case: 'roomJoin', value: { inviteCode: code.trim().toUpperCase() } as never });
 	}
 
+	/** Each room has its own campaign: a fresh applier is made whenever the room changes. */
+	useCampaign(make: () => CampaignApplier): void {
+		this.#makeCampaign = make;
+	}
+
+	/** The player applied and saved shared progress up to `version`. */
+	ackCampaign(version: number): void {
+		this.net.send({ case: 'campaignAck', value: { appliedVersion: BigInt(version) } as never });
+	}
+
 	leave(): void {
 		this.net.send({ case: 'roomLeave', value: {} as never });
 	}
@@ -117,6 +131,8 @@ export class RoomController {
 				return;
 			case 'roomState': {
 				const hadPartner = this.partner?.online ?? false;
+				if (p.value.inviteCode !== this.code)
+					this.campaign = p.value.inviteCode && this.#makeCampaign ? this.#makeCampaign() : null;
 				this.code = p.value.inviteCode;
 				this.members = p.value.members.map(({ userId, displayName, online }) => ({
 					userId,
@@ -142,6 +158,19 @@ export class RoomController {
 				this.#cur = { state: { mapGroup, mapNum, x, y, facing, movement }, atMs: this.now() };
 				return;
 			}
+			case 'campaignStatus':
+				this.campaign?.status({
+					head: Number(p.value.headVersion),
+					acked: Number(p.value.ackedVersion)
+				});
+				return;
+			case 'campaignEvent':
+				this.campaign?.receive({
+					version: Number(p.value.version),
+					eventId: p.value.eventId,
+					recipeId: p.value.recipeId
+				});
+				return;
 			case 'error': {
 				const text = ERROR_TEXT[p.value.code];
 				if (text) this.error = text;
@@ -157,6 +186,7 @@ export class RoomController {
 
 	#leftRoom(): void {
 		this.code = '';
+		this.campaign = null;
 		this.members = [];
 		this.#forgetPartner();
 	}

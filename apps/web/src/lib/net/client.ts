@@ -37,6 +37,8 @@ export const PROBE_MS = 5_000;
 /** The server keeps a dropped session this long (session.ResumeGrace); after it, resuming is pointless. */
 export const RESUME_GRACE_MS = 120_000;
 const STORAGE_KEY = 'ut-net';
+/** The player's persistent identity: kept across reloads and sessions (docs/protocol/v1.md). */
+export const USER_TOKEN_KEY = 'ut-user';
 
 interface Stored {
 	sessionToken: string;
@@ -144,7 +146,12 @@ export class NetClient {
 			else
 				this.#write({
 					case: 'hello',
-					value: { displayName: this.#name, romSha1: this.#rom, sessionToken: '' } as never
+					value: {
+						displayName: this.#name,
+						romSha1: this.#rom,
+						sessionToken: '',
+						userToken: this.deps.storage.getItem(USER_TOKEN_KEY) ?? ''
+					} as never
 				});
 		};
 		socket.onmessage = (ev) => {
@@ -184,6 +191,7 @@ export class NetClient {
 		switch (p.case) {
 			case 'helloAck':
 				this.#resumeToken = p.value.resumeToken;
+				if (p.value.userToken) this.deps.storage.setItem(USER_TOKEN_KEY, p.value.userToken);
 				this.#save({
 					sessionToken: p.value.sessionToken,
 					resumeToken: p.value.resumeToken,

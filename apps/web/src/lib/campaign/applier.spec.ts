@@ -107,6 +107,17 @@ describe('CampaignApplier', () => {
 		expect(g.acks).toEqual([1]);
 	});
 
+	it('reports what it wrote, not what was already there', async () => {
+		const labels: string[] = [];
+		const { g, applier } = game({ onApplied: (label) => labels.push(label) });
+		writeFlag(g.read, g.write, 0x821);
+		applier.receive(ev(1, 'a'));
+		applier.receive(ev(2, 'b'));
+		await applier.tick();
+		await applier.tick();
+		expect(labels).toEqual(['Recipe a']);
+	});
+
 	it('acks only after an in-game save', async () => {
 		const { g, applier } = game();
 		applier.receive(ev(1, 'a'));

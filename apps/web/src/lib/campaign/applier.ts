@@ -17,6 +17,8 @@ export interface ApplierDeps {
 	recipes: ReadonlyMap<string, Recipe>;
 	/** DEV only: apply candidate recipes and write candidate layouts. */
 	allowCandidates: boolean;
+	/** Called after a recipe's writes (not when its marker was already set). */
+	onApplied?(label: string, version: number): void;
 }
 
 export interface CampaignEventIn {
@@ -86,6 +88,7 @@ export class CampaignApplier {
 				else writeVar(this.deps.read, this.deps.write, op.id, op.value, opts);
 			}
 			this.#applied = e.version;
+			this.deps.onApplied?.(recipe.label, e.version);
 			return 'applied';
 		} finally {
 			this.#busy = false;
