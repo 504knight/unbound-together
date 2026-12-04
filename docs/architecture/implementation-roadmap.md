@@ -75,7 +75,25 @@ A native browser rewrite of Unbound was considered and rejected (recreation of a
 2. **Hybrid battle:** keep the emulator for overworld, saves, and story. Run co-op battles in our own browser battle screen on a battle simulator (candidate: Pokémon Showdown sim; check its license first), reading parties and trainer teams from memory and writing results back.
    Trade-offs: not Unbound's battle UI or AI, and Unbound's move/ability changes must be ported or accepted as differences.
 
-## Decisions still open ⚖
+## Battle scope decisions (2026-12-04)
+
+Owner decisions:
+
+- **Co-op battles are NPC trainer battles only.** Each one is a 3+3 tag battle: each player brings 3 Pokémon and controls them.
+- **Wild encounters are always individual.**
+- **No story changes.**
+- **Rollout order:** gyms first, then Elite Four, Champion, rival and admins, then route trainers.
+- **A trainer with one team fields two Pokémon at a time** against the pair. A second opposing trainer is not added.
+
+Still open:
+
+- **Trainers with only one Pokémon.** The owner's idea is to give them a second one, but that edits the game's trainer data (ROM-change territory, fallback #1). Alternatives, in recommended order:
+  1. Test whether the engine allows a double battle against a single Pokémon.
+  2. Otherwise these trainers stay single-player.
+  3. Edit trainer data only as a last resort.
+- **Story battles with an NPC ally** (for example the rival fighting beside you early on). They already occupy the tag-battle partner slot, so a second human cannot join. Recommended default: each player plays them individually on their own save, as written. Alternatives: the co-op partner replaces the NPC, or decide per battle.
+
+
 
 The items below remain open; the recommended default applies unless the owner says otherwise.
 Only #6, #9, and #12 touch Phase 1.
