@@ -1,0 +1,11 @@
+{
+	"name": "@unbound/protocol",
+	"private": true,
+	"scripts": {
+		"gen": "(cd ../../apps/server && go build -o ../../packages/protocol/.bin/protoc-gen-go google.golang.org/protobuf/cmd/protoc-gen-go) && buf lint && buf generate && pnpm --dir ../../apps/web exec prettier --write src/lib/net/gen"
+	},
+	"devDependencies": {
+		"@bufbuild/buf": "^1.76.0",
+		"@bufbuild/protoc-gen-es": "^2.17.0"
+	}
+}

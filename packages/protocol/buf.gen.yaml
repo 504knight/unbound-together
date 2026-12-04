@@ -1,0 +1,16 @@
+version: v2
+clean: true
+plugins:
+  - local: .bin/protoc-gen-go
+    out: ../../apps/server/internal/pb
+    opt:
+      - paths=source_relative
+      - Munbound/v1/envelope.proto=unbound-together/server/internal/pb/unbound/v1;pb
+      - Munbound/v1/session.proto=unbound-together/server/internal/pb/unbound/v1;pb
+      - Munbound/v1/room.proto=unbound-together/server/internal/pb/unbound/v1;pb
+      - Munbound/v1/overworld.proto=unbound-together/server/internal/pb/unbound/v1;pb
+  - local: protoc-gen-es
+    out: ../../apps/web/src/lib/net/gen
+    opt:
+      - target=ts
+      - import_extension=ts
