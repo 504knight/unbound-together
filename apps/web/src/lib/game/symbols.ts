@@ -10,7 +10,12 @@ export interface Candidate {
 	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h';
 }
 
-const c = (name: string, address: number, size: number, source: Candidate['source'] = 'CFRU BPRE.ld'): Candidate => ({
+const c = (
+	name: string,
+	address: number,
+	size: number,
+	source: Candidate['source'] = 'CFRU BPRE.ld'
+): Candidate => ({
 	name,
 	address,
 	size,
@@ -37,7 +42,8 @@ export const CANDIDATES = [
 	c('gPlayerAvatar', 0x2037078, 0x24, 'CFRU include/global.fieldmap.h'),
 	c('gEventObjects', 0x2036e38, 16 * 0x24),
 	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
-	c('gSpriteCoordOffsetY', 0x2021bca, 2)
+	c('gSpriteCoordOffsetY', 0x2021bca, 2),
+	c('sScriptContext2Enabled', 0x3000f9c, 1)
 ] as const satisfies readonly Candidate[];
 
 export type CandidateName = (typeof CANDIDATES)[number]['name'];
@@ -55,12 +61,17 @@ export interface CodeAnchor {
 	source: 'CFRU BPRE.ld';
 }
 
-const a = (name: string, address: number): CodeAnchor => ({ name, address, source: 'CFRU BPRE.ld' });
+const a = (name: string, address: number): CodeAnchor => ({
+	name,
+	address,
+	source: 'CFRU BPRE.ld'
+});
 
 export const CODE_ANCHORS = [
 	a('BattleMainCB2', 0x08011101),
 	a('SetControllerToPlayer', 0x0802e315),
-	a('PlayerBufferRunCommand', 0x0802e3b5)
+	a('PlayerBufferRunCommand', 0x0802e3b5),
+	a('CB2_Overworld', 0x080565b5)
 ] as const satisfies readonly CodeAnchor[];
 
 export type CodeAnchorName = (typeof CODE_ANCHORS)[number]['name'];

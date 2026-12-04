@@ -9,7 +9,8 @@ import type { CheckResult, Read } from '../game/checks';
 import { PARTY_MON_SIZE } from '../game/pokemon';
 import { candidate, codeAnchor } from '../game/symbols';
 
-export type Write = (address: number, data: Uint8Array) => void;
+import type { Write } from '../game/checks';
+export type { Write };
 
 /** BATTLE_TYPE_DOUBLE | BATTLE_TYPE_INGAME_PARTNER (CFRU include/constants/battle.h). */
 export const TAG_BITS = 0x400001;
@@ -37,10 +38,12 @@ export function tryConvertToTag(s: BattleSnapshot, write: Write): boolean {
 
 /** Puts 1–3 guest Pokémon into gPlayerParty[3..5]; unused partner slots are zeroed. */
 export function injectGuestMons(write: Write, mons: readonly Uint8Array[]): void {
-	if (mons.length < 1 || mons.length > 3) throw new RangeError(`A guest brings 1 to 3 Pokémon, got ${mons.length}`);
+	if (mons.length < 1 || mons.length > 3)
+		throw new RangeError(`A guest brings 1 to 3 Pokémon, got ${mons.length}`);
 	const block = new Uint8Array(3 * PARTY_MON_SIZE);
 	mons.forEach((m, i) => {
-		if (m.length !== PARTY_MON_SIZE) throw new RangeError(`A party slot is 100 bytes, got ${m.length}`);
+		if (m.length !== PARTY_MON_SIZE)
+			throw new RangeError(`A party slot is 100 bytes, got ${m.length}`);
 		block.set(m, i * PARTY_MON_SIZE);
 	});
 	write(candidate('gPlayerParty').address + 3 * PARTY_MON_SIZE, block);
@@ -60,13 +63,18 @@ export const UNBOUND_PARTNER_IDLE = 0x089fb8ed;
  */
 export function giveBank2ToHuman(s: BattleSnapshot, write: Write, partnerIdle: number): boolean {
 	if (s.controllers[2] !== partnerIdle || (s.execBuffer & BANK2_EXEC_BIT) !== 0) return false;
-	write(candidate('gBattlerControllerFuncs').address + 8, le32(codeAnchor('PlayerBufferRunCommand')));
+	write(
+		candidate('gBattlerControllerFuncs').address + 8,
+		le32(codeAnchor('PlayerBufferRunCommand'))
+	);
 	return true;
 }
 
 export function readSlots(read: Read, first: number, count: number): Uint8Array[] {
 	const base = candidate('gPlayerParty').address;
-	return Array.from({ length: count }, (_, i) => read(base + (first + i) * PARTY_MON_SIZE, PARTY_MON_SIZE));
+	return Array.from({ length: count }, (_, i) =>
+		read(base + (first + i) * PARTY_MON_SIZE, PARTY_MON_SIZE)
+	);
 }
 
 /** Evidence that injection worked: the battler on the guest's side is the guest's lead. */

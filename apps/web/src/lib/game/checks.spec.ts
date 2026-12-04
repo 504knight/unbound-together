@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	checkFlagLayout,
 	checkBattleFlags,
 	checkEnemyLead,
 	checkBattleMons,
@@ -45,7 +46,11 @@ const COUNT = 0x2024029;
 
 describe('checkParty', () => {
 	it('passes when the count matches the decodable slots', () => {
-		const read = fakeBus({ [COUNT]: new Uint8Array([2]), [PARTY]: plainMon(25, 12), [PARTY + 100]: plainMon(4, 8) });
+		const read = fakeBus({
+			[COUNT]: new Uint8Array([2]),
+			[PARTY]: plainMon(25, 12),
+			[PARTY + 100]: plainMon(4, 8)
+		});
 		const results = checkParty(read, 'overworld');
 		expect(results.every((r) => r.pass)).toBe(true);
 		expect(results.map((r) => r.observed).join(' ')).toContain('species 25');
@@ -57,7 +62,11 @@ describe('checkParty', () => {
 	});
 
 	it('fails when a slot past the count still holds a Pokémon', () => {
-		const read = fakeBus({ [COUNT]: new Uint8Array([1]), [PARTY]: plainMon(25, 12), [PARTY + 100]: plainMon(4, 8) });
+		const read = fakeBus({
+			[COUNT]: new Uint8Array([1]),
+			[PARTY]: plainMon(25, 12),
+			[PARTY + 100]: plainMon(4, 8)
+		});
 		expect(checkParty(read, 'overworld').some((r) => !r.pass)).toBe(true);
 	});
 });
@@ -114,7 +123,12 @@ describe('frame-driven gMain checks', () => {
 
 describe('battle checks', () => {
 	const u16 = (n: number) => new Uint8Array(new Uint16Array([n]).buffer);
-	const main = (callback2: number): MainState => ({ callback1: 0, callback2, vblankCounter2: 0, heldKeysRaw: 0 });
+	const main = (callback2: number): MainState => ({
+		callback1: 0,
+		callback2,
+		vblankCounter2: 0,
+		heldKeysRaw: 0
+	});
 
 	it('recognizes the battle main loop by gMain.callback2 === BattleMainCB2', () => {
 		expect(checkInBattleLoop(main(0x08011101), 'battle').pass).toBe(true);
@@ -122,7 +136,11 @@ describe('battle checks', () => {
 	});
 
 	it('matches each battler to the party Pokémon it was loaded from', () => {
-		const base = { [PARTY]: plainMon(496, 12), 0x2023bcc: new Uint8Array([2]), 0x2023bce: new Uint8Array([0, 0, 0, 0]) };
+		const base = {
+			[PARTY]: plainMon(496, 12),
+			0x2023bcc: new Uint8Array([2]),
+			0x2023bce: new Uint8Array([0, 0, 0, 0])
+		};
 		const ok = fakeBus({ ...base, 0x2023be4: u16(496) });
 		const bad = fakeBus({ ...base, 0x2023be4: u16(25) });
 		expect(checkBattleMons(ok, 'battle')[0].pass).toBe(true);
@@ -137,9 +155,35 @@ describe('checkPlayerStep', () => {
 	});
 	it('fails when the player did not move, moved off-axis, changed map or faces elsewhere', () => {
 		expect(checkPlayerStep(before, { ...before, facing: 4 }, 'overworld').pass).toBe(false);
-		expect(checkPlayerStep(before, { ...before, x: 13, y: 10, facing: 4 }, 'overworld').pass).toBe(false);
-		expect(checkPlayerStep(before, { ...before, x: 13, mapNum: 2, facing: 4 }, 'overworld').pass).toBe(false);
+		expect(checkPlayerStep(before, { ...before, x: 13, y: 10, facing: 4 }, 'overworld').pass).toBe(
+			false
+		);
+		expect(
+			checkPlayerStep(before, { ...before, x: 13, mapNum: 2, facing: 4 }, 'overworld').pass
+		).toBe(false);
 		expect(checkPlayerStep(before, { ...before, x: 13, facing: 3 }, 'overworld').pass).toBe(false);
 		expect(checkPlayerStep(before, null, 'overworld').pass).toBe(false);
+	});
+});
+
+describe('checkFlagLayout', () => {
+	const SB1 = 0x202552c;
+	const flags = (bytes: Record<number, number>) =>
+		fakeBus({
+			[0x3005008]: u32(SB1),
+			...Object.fromEntries(
+				Object.entries(bytes).map(([o, b]) => [SB1 + 0xee0 + Number(o), new Uint8Array([b])])
+			)
+		});
+
+	it('passes when the Pokémon flag is set and the badge flags match the badge count', () => {
+		const results = checkFlagLayout(flags({ 0x104: 0b0000_0110, 0x105: 0b1 }), 'overworld', 2);
+		expect(results.map((r) => r.pass)).toEqual([true, true]);
+		expect(results[1].observed).toBe('badges 2, 3 set (2)');
+	});
+
+	it('fails when the badge count differs or the Pokémon flag is clear', () => {
+		const results = checkFlagLayout(flags({ 0x104: 0b1 }), 'overworld', 3);
+		expect(results.map((r) => r.pass)).toEqual([false, false]);
 	});
 });

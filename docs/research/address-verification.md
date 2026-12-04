@@ -87,3 +87,17 @@ Probe *Run checks* in Chrome on `overworld.state`, stepped mode, 26/26 checks pa
 | `gPlayerAvatar` | 0x2037078 (`flags` +0x00, `eventObjectId` +0x05) | `flags` = 0x1 (on foot); `eventObjectId` leads to the player's event object (the next row moves with input) | 287 | **verified** (fields +0x00, +0x05) |
 | `gEventObjects` | 0x2036E38, stride 0x24 | Player's `currentCoords` (+0x10, s16 x, y) went (16, 17) → (19, 17) holding Right 20 frames then releasing 20; `facingDirection` (+0x18 low nibble) after 2-frame taps: Down 1, Up 2, Left 3, Right 4, matching CFRU's `DIR_*` enum | 432 | **verified** (fields +0x10, +0x18) |
 | `gSpriteCoordOffsetX` / `Y` | 0x2021BC8 / 0x2021BCA | Not checked | 21 / 24 | unverified (not used by Plan B; the overlay anchors on the fixed player sprite) |
+
+## Flags, vars and the safe point (Phase 3 Task 6, 2026-12-04)
+
+Probe *Run checks* in Chrome (`/dev/probe?badges=0`), stepped mode, 30/30 checks passed. Extra observations were made from the probe page's console with the same core. No static-reference counts were taken for these rows.
+
+| Symbol / field | Address | Runtime evidence | Status |
+|---|---|---|---|
+| `SaveBlock1.flags` | ptr + 0xEE0, 288 bytes, flag *n* at byte *n*>>3, bit *n*&7 | `FLAG_SYS_POKEMON_GET` (0x828) is set in `overworld.state` (party of 2). Setting flag 0x820 alone lights only badge 1 on the trainer card's League Badges side; setting 0x827 alone lights only badge 8. Without a write, no badge flag is set, matching a save with no badges. | **verified** |
+| `FLAG_BADGE01_GET`…`08` | 0x820…0x827 | As above: both ends of the range map to the first and last badge slot | **verified** |
+| `SaveBlock1.vars` | ptr + 0x1000, u16 × 256 from 0x4000 | Not checked at runtime | candidate: writes refused without the DEV override |
+| `sScriptContext2Enabled` | 0x3000F9C (u8) | 0 on every frame for 120 idle frames and while walking 21 frames in each direction (`overworld.state`; `host-trainer.state` walking right). 1 thirty frames after Start (menu open). In `host-trainer.state`, a Down tap moves the player one tile (y 29 → 30) into the trainer's sight: it is 1 from the next frame on, the game leaves the overworld callback at frame 181, and the battle flags become 0xC (TRAINER). | **verified** |
+| `CB2_Overworld` (code) | 0x080565B5 | `gMain.callback2` equals it while idle, walking, in the Start menu and during the trainer's approach | **verified** |
+
+`isSafePoint` is these two together: `callback2 == CB2_Overworld` and no script holding the player.
