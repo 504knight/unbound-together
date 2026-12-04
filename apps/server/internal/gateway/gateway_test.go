@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
 	pb "unbound-together/server/internal/pb/unbound/v1"
@@ -30,9 +31,14 @@ type client struct {
 
 func startServer(t *testing.T) string {
 	t.Helper()
-	pool := dbtest.New(t)
+	return serve(t, dbtest.New(t))
+}
+
+// serve starts a fresh server (new sessions and room cache) on an existing database.
+func serve(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
 	sessions := session.NewStore(time.Now)
-	rooms := room.New(time.Now, rand.Reader)
+	rooms := room.New(pool, time.Now, rand.Reader)
 	srv := httptest.NewServer(New(slog.New(slog.NewTextHandler(io.Discard, nil)), users.NewStore(pool), sessions, rooms, time.Now, nil))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")
@@ -268,5 +274,40 @@ func TestSameUserTokenIsOneUserAndTheOldConnectionCloses(t *testing.T) {
 	}
 	if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatalf("older connection: err = %v, want close %v (opened elsewhere)", err, websocket.StatusPolicyViolation)
+	}
+}
+
+func roomStateOf(t *testing.T, c *client) *pb.RoomState {
+	t.Helper()
+	for {
+		env := c.must(2 * time.Second)
+		if st := env.GetRoomState(); st != nil {
+			return st
+		}
+	}
+}
+
+func TestReloadRejoinsRoomAutomatically(t *testing.T) {
+	url := startServer(t)
+	a, _, aAck, code := pair(t, url)
+	a.ws.Close(websocket.StatusNormalClosure, "reload")
+	again, _ := helloAs(t, url, "Ash", aAck.UserToken)
+	st := roomStateOf(t, again)
+	if st.InviteCode != code || len(st.Members) != 2 {
+		t.Fatalf("after reload: %v; want room %s with 2 members", st, code)
+	}
+}
+
+func TestServerRestartKeepsRooms(t *testing.T) {
+	pool := dbtest.New(t)
+	_, _, aAck, code := pair(t, serve(t, pool))
+	again, _ := helloAs(t, serve(t, pool), "Ash", aAck.UserToken)
+	st := roomStateOf(t, again)
+	online := map[string]bool{}
+	for _, m := range st.Members {
+		online[m.DisplayName] = m.Online
+	}
+	if st.InviteCode != code || len(online) != 2 || !online["Ash"] || online["Misty"] {
+		t.Fatalf("after restart: %v; want room %s, Ash online, Misty offline", st, code)
 	}
 }

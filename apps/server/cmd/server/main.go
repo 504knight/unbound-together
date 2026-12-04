@@ -52,8 +52,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
-	// Players live in Postgres; sessions (and, until rooms move to Postgres, rooms) in memory.
-	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(time.Now, rand.Reader), time.Now, splitList(os.Getenv("WS_ORIGINS")))
+	// Players, rooms and campaigns live in Postgres; sessions and presence in memory.
+	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), time.Now, splitList(os.Getenv("WS_ORIGINS")))
 	mux := http.NewServeMux()
 	mux.Handle("/ws", gw)
 	mux.Handle("/", web.NewHandler(os.DirFS(webDir)))

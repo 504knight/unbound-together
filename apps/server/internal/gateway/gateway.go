@@ -123,7 +123,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		g.dispatch(c, env)
+		g.dispatch(ctx, c, env)
 	}
 }
 
@@ -174,6 +174,17 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 		c := g.register(ws, sess)
 		g.sendReliable(u.ID, &pb.Envelope{Payload: &pb.Envelope_HelloAck{HelloAck: &pb.HelloAck{
 			SessionId: sess.ID, SessionToken: token, ResumeToken: resume, UserId: u.ID, UserToken: userToken}}})
+		// A returning player is back in their room (after a reload or a server restart)
+		// without joining again; the partner sees them come online.
+		_, inRoom, err := g.rooms.Restore(ctx, memberOf(sess))
+		switch {
+		case errors.Is(err, room.ErrRomMismatch):
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROM_MISMATCH, "your room plays a different game file")
+		case err != nil:
+			g.log.Error("restore room", "err", err)
+		case inRoom:
+			g.broadcastState(u.ID)
+		}
 		return c, nil
 	}
 
@@ -244,7 +255,11 @@ func (g *Gateway) disconnect(c *conn) {
 	}
 }
 
-func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
+func memberOf(s *session.Session) room.Member {
+	return room.Member{UserID: s.UserID, Name: s.DisplayName, RomSHA1: s.RomSHA1}
+}
+
+func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 	id := c.sess.UserID
 	switch p := env.Payload.(type) {
 	case *pb.Envelope_Ping:
@@ -257,13 +272,14 @@ func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
 			}
 		}
 	case *pb.Envelope_RoomCreate:
-		if _, err := g.rooms.Create(c.sess); err != nil {
+		if _, err := g.rooms.Create(ctx, memberOf(c.sess)); err != nil {
+			g.log.Error("create room", "err", err)
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not create a room")
 			return
 		}
 		g.broadcastState(id)
 	case *pb.Envelope_RoomJoin:
-		_, err := g.rooms.Join(c.sess, p.RoomJoin.InviteCode)
+		_, err := g.rooms.Join(ctx, memberOf(c.sess), p.RoomJoin.InviteCode)
 		switch {
 		case errors.Is(err, room.ErrNotFound):
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROOM_NOT_FOUND, err.Error())
@@ -272,6 +288,7 @@ func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
 		case errors.Is(err, room.ErrRomMismatch):
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_ROM_MISMATCH, err.Error())
 		case err != nil:
+			g.log.Error("join room", "err", err)
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not join")
 		default:
 			g.broadcastState(id)
@@ -282,7 +299,11 @@ func (g *Gateway) dispatch(c *conn, env *pb.Envelope) {
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM, "not in a room")
 			return
 		}
-		g.rooms.Leave(id)
+		if err := g.rooms.Leave(ctx, id); err != nil {
+			g.log.Error("leave room", "err", err)
+			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not leave")
+			return
+		}
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_RoomState{RoomState: &pb.RoomState{}}})
 		if hadPartner {
 			g.broadcastState(partner)
@@ -376,15 +397,10 @@ func (g *Gateway) writeLoop(ctx context.Context, c *conn) {
 	}
 }
 
-// Sweep drops expired sessions from their rooms and deletes long-empty rooms.
+// Sweep forgets expired sessions and evicts long-idle rooms from memory. Room membership
+// is durable: a player whose session expired is still in their room on their next Hello.
 func (g *Gateway) Sweep() {
-	for _, id := range g.sessions.Sweep() {
-		partner, had := g.rooms.Partner(id)
-		g.rooms.Leave(id)
-		if had {
-			g.broadcastState(partner)
-		}
-	}
+	g.sessions.Sweep()
 	g.rooms.Sweep()
 }
 
