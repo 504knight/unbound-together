@@ -4,25 +4,28 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 /**
- * Dev-only convenience: serves the developer's own local ROM from UT_ROM_PATH at
- * /__dev/rom so automated browser checks can boot the game without a file picker.
- * `apply: 'serve'` keeps it out of builds; it only answers loopback requests.
+ * Dev-only convenience: serves the developer's own local files (UT_ROM_PATH at
+ * /__dev/rom, UT_SAVE_PATH at /__dev/save) so automated browser checks can run
+ * without a file picker. `apply: 'serve'` keeps it out of builds; loopback only.
  */
-function devRom(): Plugin {
+function devFiles(): Plugin {
+	const routes: Record<string, string> = { '/__dev/rom': 'UT_ROM_PATH', '/__dev/save': 'UT_SAVE_PATH' };
 	return {
-		name: 'ut-dev-rom',
+		name: 'ut-dev-files',
 		apply: 'serve',
 		configureServer(server) {
-			server.middlewares.use('/__dev/rom', (req, res) => {
-				const path = process.env.UT_ROM_PATH;
-				const ip = req.socket.remoteAddress ?? '';
-				if (!path || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
-					res.statusCode = 404;
-					return res.end();
-				}
-				res.setHeader('Content-Type', 'application/octet-stream');
-				res.end(readFileSync(path));
-			});
+			for (const [route, envVar] of Object.entries(routes)) {
+				server.middlewares.use(route, (req, res) => {
+					const path = process.env[envVar];
+					const ip = req.socket.remoteAddress ?? '';
+					if (!path || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+						res.statusCode = 404;
+						return res.end();
+					}
+					res.setHeader('Content-Type', 'application/octet-stream');
+					res.end(readFileSync(path));
+				});
+			}
 		}
 	};
 }
@@ -36,7 +39,7 @@ const crossOriginIsolation = {
 
 export default defineConfig({
 	plugins: [
-		devRom(),
+		devFiles(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
