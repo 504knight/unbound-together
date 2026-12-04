@@ -1,0 +1,175 @@
+import { create } from '@bufbuild/protobuf';
+import { describe, expect, it } from 'vitest';
+import { NetClient, RECONNECT_MS, type SocketLike } from './client';
+import { decode, encode, type Envelope } from './codec';
+import { EnvelopeSchema } from './gen/unbound/v1/envelope_pb';
+import { ErrorCode } from './gen/unbound/v1/session_pb';
+
+const ROM = 'b4776b82a4c7915d0fadeaa27e013523f99dfd94';
+
+class FakeSocket implements SocketLike {
+	binaryType = '';
+	sent: Envelope[] = [];
+	closed = false;
+	onopen: (() => void) | null = null;
+	onmessage: ((ev: { data: ArrayBuffer | Uint8Array }) => void) | null = null;
+	onclose: (() => void) | null = null;
+	send(data: Uint8Array) {
+		this.sent.push(decode(data)!);
+	}
+	close() {
+		this.closed = true;
+	}
+	deliver(payload: Envelope['payload'], seq = 0) {
+		this.onmessage?.({
+			data: encode(create(EnvelopeSchema, { protocolVersion: 1, seq: BigInt(seq), payload }))
+		});
+	}
+	drop() {
+		this.onclose?.();
+	}
+}
+
+function setup() {
+	const sockets: FakeSocket[] = [];
+	const timers: { fn: () => void; at: number; cancelled: boolean }[] = [];
+	const store = new Map<string, string>();
+	let clock = 0;
+	const client = new NetClient('ws://test/ws', {
+		open: () => {
+			const s = new FakeSocket();
+			sockets.push(s);
+			return s;
+		},
+		now: () => clock,
+		setTimer: (fn, ms) => {
+			const t = { fn, at: clock + ms, cancelled: false };
+			timers.push(t);
+			return () => (t.cancelled = true);
+		},
+		storage: {
+			getItem: (k) => store.get(k) ?? null,
+			setItem: (k, v) => void store.set(k, v),
+			removeItem: (k) => void store.delete(k)
+		}
+	});
+	const advance = (ms: number) => {
+		clock += ms;
+		for (const t of timers.filter((t) => !t.cancelled && t.at <= clock)) {
+			t.cancelled = true;
+			t.fn();
+		}
+	};
+	return { client, sockets, advance, store, last: () => sockets[sockets.length - 1] };
+}
+
+function online() {
+	const s = setup();
+	s.client.connect('Ash', ROM);
+	s.last().onopen?.();
+	s.last().deliver(
+		{ case: 'helloAck', value: { sessionId: 'a', sessionToken: 't', resumeToken: 'r' } as never },
+		1
+	);
+	return s;
+}
+
+describe('NetClient', () => {
+	it('sends Hello first and goes online on HelloAck', () => {
+		const s = setup();
+		s.client.connect('Ash', ROM);
+		expect(s.client.state).toBe('connecting');
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'hello',
+			value: { displayName: 'Ash', romSha1: ROM }
+		});
+		expect(s.last().sent[0].protocolVersion).toBe(1);
+		s.last().deliver(
+			{ case: 'helloAck', value: { sessionId: 'a', sessionToken: 't', resumeToken: 'r' } as never },
+			1
+		);
+		expect(s.client.state).toBe('online');
+	});
+
+	it('reconnects with backoff and resumes from the last seq it saw', () => {
+		const s = online();
+		s.last().deliver({ case: 'roomState', value: { inviteCode: 'ABC234' } as never }, 5);
+		s.last().drop();
+		expect(s.client.state).toBe('reconnecting');
+		s.advance(RECONNECT_MS[0] - 1);
+		expect(s.sockets).toHaveLength(1);
+		s.advance(1);
+		expect(s.sockets).toHaveLength(2);
+		s.last().onopen?.();
+		expect(s.last().sent[0].payload).toMatchObject({
+			case: 'sessionResume',
+			value: { resumeToken: 'r', lastSeq: 5n }
+		});
+		s.last().deliver({ case: 'resumeAck', value: {} as never }, 0);
+		expect(s.client.state).toBe('online');
+	});
+
+	it('backs off 0.5, 1, 2, 4, 8 s and stays at 8 s', () => {
+		const s = online();
+		let opened = 1;
+		for (const ms of [...RECONNECT_MS, 8000]) {
+			s.last().drop();
+			s.advance(ms - 1);
+			expect(s.sockets).toHaveLength(opened);
+			s.advance(1);
+			expect(s.sockets).toHaveLength(++opened);
+		}
+		expect(RECONNECT_MS).toEqual([500, 1000, 2000, 4000, 8000]);
+	});
+
+	it('gives up with room-lost when the resume has expired', () => {
+		const s = online();
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.RESUME_EXPIRED, message: '' } as never
+		});
+		s.last().drop();
+		expect(s.client.state).toBe('room-lost');
+		s.advance(60_000);
+		expect(s.sockets).toHaveLength(2);
+	});
+
+	it('treats an unknown session on resume (server restarted) as room-lost', () => {
+		const s = online();
+		s.last().drop();
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({
+			case: 'error',
+			value: { code: ErrorCode.UNAUTHENTICATED, message: '' } as never
+		});
+		expect(s.client.state).toBe('room-lost');
+	});
+
+	it('queues reliable messages while reconnecting but drops player_state', () => {
+		const s = online();
+		s.last().drop();
+		s.client.send({ case: 'playerState', value: { x: 1 } as never });
+		s.client.send({ case: 'roomJoin', value: { inviteCode: 'ABC234' } as never });
+		s.advance(RECONNECT_MS[0]);
+		s.last().onopen?.();
+		s.last().deliver({ case: 'resumeAck', value: {} as never });
+		expect(s.last().sent.map((e) => e.payload.case)).toEqual(['sessionResume', 'roomJoin']);
+	});
+
+	it('remembers the session and room code under ut-net', () => {
+		const s = online();
+		s.last().deliver(
+			{ case: 'roomState', value: { inviteCode: 'ABC234', roomId: 'x' } as never },
+			2
+		);
+		expect(JSON.parse(s.store.get('ut-net')!)).toMatchObject({
+			sessionToken: 't',
+			roomCode: 'ABC234'
+		});
+	});
+});
