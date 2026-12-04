@@ -135,6 +135,14 @@ describe('SpriteReader', () => {
 		expect(reader.read(w.read)).toEqual(expected(5, false));
 	});
 
+	it('returns null for a blank frame (an invisible player), even though VRAM matches', () => {
+		const w = world();
+		w.put(frameAddr(4), new Uint8Array(512));
+		w.put(OBJ_VRAM, new Uint8Array(512));
+		w.setFrame(4);
+		expect(new SpriteReader().read(w.read)).toBeNull();
+	});
+
 	it('returns null when VRAM never matched the frame (guard)', () => {
 		const w = world();
 		w.setFrame(4);

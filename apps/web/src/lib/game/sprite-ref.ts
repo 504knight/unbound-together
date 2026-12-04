@@ -158,6 +158,8 @@ export class SpriteReader {
 			return ++this.#misses <= MAX_LAGGED_READS ? this.#last : null;
 		}
 		this.#misses = 0;
+		// A blank frame (an invisible player in a cutscene) matches blank VRAM: nothing to draw.
+		if (rom.every((b) => b === 0)) return null;
 
 		const palette = this.#palette(read, read(OBJ_PALETTE_RAM + (attr2 >> 12) * 32, 32));
 		if (palette === null) return null;

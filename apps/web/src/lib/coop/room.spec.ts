@@ -115,24 +115,17 @@ describe('RoomController partner sprite', () => {
 		expect(s.room.partnerSprite()).toEqual(sprite);
 	});
 
-	it('keeps the last valid sprite when an update has none', () => {
+	it('drops the sprite when the partner stops sending one (the sender covers its own lag)', () => {
 		const s = inRoom();
 		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
 		s.deliver({ case: 'playerState', value: withSprite(11, undefined) });
-		expect(s.room.partnerSprite()).toEqual(sprite);
+		expect(s.room.partnerSprite()).toBeNull();
 	});
 
-	it('ignores an invalid sprite and keeps the previous one', () => {
+	it('drops the sprite on an invalid one', () => {
 		const s = inRoom();
 		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
 		s.deliver({ case: 'playerState', value: withSprite(11, { ...sprite, tiles: 0x02000000 }) });
-		expect(s.room.partnerSprite()).toEqual(sprite);
-	});
-
-	it('drops the sprite after a map change that brings none', () => {
-		const s = inRoom();
-		s.deliver({ case: 'playerState', value: withSprite(10, sprite) });
-		s.deliver({ case: 'playerState', value: withSprite(10, undefined, 2) });
 		expect(s.room.partnerSprite()).toBeNull();
 	});
 
