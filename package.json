@@ -1,0 +1,12 @@
+{
+	"name": "unbound-together",
+	"private": true,
+	"packageManager": "pnpm@10.14.0",
+	"scripts": {
+		"dev": "pnpm --filter web dev",
+		"build": "pnpm --filter web build",
+		"test": "pnpm --filter web test && cd apps/server && go test ./...",
+		"check": "pnpm --filter web check",
+		"lint": "pnpm --filter web lint"
+	}
+}

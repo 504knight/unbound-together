@@ -2,7 +2,46 @@
 
 iPhone-first, browser-based cooperative play for Pokémon Unbound: separate saves and parties, shared campaign progression, co-op trainer battles.
 
-**Status:** Phase 0 (research) complete, awaiting direction approval. No application code yet.
+**Status:** Phase 1 (single-player in the browser): Unbound boots, touch controls, save export/import and backups, installable PWA. Co-op starts in Phase 2.
+
+## Run it
+
+Requires Node 22+, pnpm 10, Go 1.26.
+
+```sh
+pnpm install
+pnpm dev                      # http://localhost:5173
+pnpm test                     # web unit tests + Go tests
+pnpm check                    # svelte-check / TypeScript
+```
+
+Production-like (one image, static app + Go server):
+
+```sh
+docker compose up --build     # http://localhost:8080
+```
+
+Or without Docker: `pnpm build`, then `cd apps/server && WEB_DIR=../web/build go run ./cmd/server`.
+
+To test on an iPhone you need HTTPS: see [docs/testing/iphone.md](docs/testing/iphone.md).
+
+### Dev-only helpers
+
+`vite dev` serves your own local files on loopback only, for automated browser checks without a file picker:
+
+```sh
+UT_ROM_PATH=/path/to/unbound.gba UT_SAVE_PATH=/path/to/game.sav pnpm dev
+```
+
+In the browser console: `await __utDevBoot()` installs and starts the ROM. These hooks are not in production builds.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `apps/web` | SvelteKit SPA: ROM intake (hash check + UPS patcher), mGBA WASM wrapper, touch UI, save backups, service worker |
+| `apps/server` | Go server: static hosting with cross-origin isolation headers. Rooms, campaign state, and battles come later |
+| `docs` | Research, architecture, testing notes |
 
 ## Docs
 
@@ -13,6 +52,7 @@ iPhone-first, browser-based cooperative play for Pokémon Unbound: separate save
 - [System design (proposal)](docs/architecture/system-design.md)
 - [Major risks](docs/architecture/major-risks.md)
 - [Roadmap + decisions needed](docs/architecture/implementation-roadmap.md)
+- [Testing on iPhone](docs/testing/iphone.md)
 
 ## Supported game
 

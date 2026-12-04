@@ -1,0 +1,9 @@
+# Local production-like run: `docker compose up --build`, then open http://localhost:8080
+# Postgres joins in Phase 3 when the shared campaign needs it.
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"

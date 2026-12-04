@@ -1,0 +1,517 @@
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import type { GbaButton } from '#lib/emulator/types.ts';
+	import { KEYBOARD } from '#lib/input/keyboard.ts';
+	import { prepareRom } from '#lib/rom/intake.ts';
+	import { UNBOUND_2_1_1_1 } from '#lib/rom/profiles.ts';
+	import type { BackupMeta } from '#lib/saves/backups.ts';
+	import {
+		addBackup,
+		listBackups,
+		readBackup,
+		requestPersistentStorage
+	} from '#lib/saves/store.ts';
+	import Controls from '#lib/ui/Controls.svelte';
+
+	const ROM_NAME = 'unbound.gba';
+
+	type Mode = 'starting' | 'setup' | 'ready' | 'playing';
+	let mode: Mode = $state('starting');
+	let message = $state('');
+	let error = $state('');
+	let busy = $state(false);
+	let menuOpen = $state(false);
+	let paused = $state(false);
+	let backups: BackupMeta[] = $state([]);
+
+	let canvas: HTMLCanvasElement;
+	let menu: HTMLDialogElement;
+	let saveInput: HTMLInputElement;
+	const core = new MgbaCore();
+
+	const isIos = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent ?? '');
+	const standalone =
+		globalThis.matchMedia?.('(display-mode: standalone)').matches ||
+		(globalThis.navigator as { standalone?: boolean } | undefined)?.standalone === true;
+
+	onMount(async () => {
+		try {
+			await core.init(canvas);
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			mode = 'setup';
+			return;
+		}
+		core.onSaveWritten((save) => void addBackup(save, 'auto'));
+		mode = core.hasRom(ROM_NAME) ? 'ready' : 'setup';
+		void requestPersistentStorage();
+	});
+
+	onDestroy(() => core.dispose());
+
+	function play() {
+		error = '';
+		core.start(ROM_NAME);
+		mode = 'playing';
+	}
+
+	async function onRomFiles(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		const rom = files.find((f) => /\.gba$/i.test(f.name));
+		const patch = files.find((f) => /\.ups$/i.test(f.name));
+		if (!rom) {
+			error = 'Choose a .gba file (and the .ups patch if your ROM is not patched yet).';
+			return;
+		}
+		await installAndPlay(new Uint8Array(await rom.arrayBuffer()), patch && new Uint8Array(await patch.arrayBuffer()));
+	}
+
+	async function installAndPlay(rom: Uint8Array, patch?: Uint8Array) {
+		error = '';
+		busy = true;
+		message = 'Checking your ROM…';
+		try {
+			const result = await prepareRom(UNBOUND_2_1_1_1, rom, patch);
+			if (!result.ok) {
+				error = result.error;
+				return;
+			}
+			await core.installRom(ROM_NAME, result.rom);
+			play();
+		} finally {
+			busy = false;
+			message = '';
+		}
+	}
+
+	const press = (b: GbaButton) => core.press(b);
+	const release = (b: GbaButton) => core.release(b);
+
+	function onKey(e: KeyboardEvent, down: boolean) {
+		const button = KEYBOARD[e.code];
+		if (mode !== 'playing' || menuOpen || !button) return;
+		e.preventDefault();
+		if (down) {
+			if (!e.repeat) press(button);
+		} else {
+			release(button);
+		}
+	}
+
+	async function openMenu() {
+		backups = await listBackups();
+		menuOpen = true;
+		menu.showModal();
+	}
+
+	function closeMenu() {
+		menu.close();
+	}
+
+	function togglePause() {
+		paused = !paused;
+		if (paused) core.pause();
+		else core.resume();
+	}
+
+	function exportSave() {
+		const save = core.exportSave();
+		if (!save) {
+			flash('No save yet. Save in the game first (Start → Save).');
+			return;
+		}
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([save as Uint8Array<ArrayBuffer>]));
+		a.download = `unbound-${new Date().toISOString().slice(0, 10)}.sav`;
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+		flash('Save exported.');
+	}
+
+	async function replaceSave(bytes: Uint8Array, done: string) {
+		const current = core.exportSave();
+		if (current) await addBackup(current, 'before-import');
+		await core.importSave(ROM_NAME, bytes);
+		paused = false;
+		closeMenu();
+		flash(done);
+	}
+
+	async function onSaveFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		await replaceSave(new Uint8Array(await file.arrayBuffer()), 'Save imported. Your previous save was backed up.');
+	}
+
+	async function restore(meta: BackupMeta) {
+		const bytes = await readBackup(meta.id);
+		if (bytes) await replaceSave(bytes, 'Backup restored. Your previous save was backed up.');
+	}
+
+	async function backupNow() {
+		const save = core.exportSave();
+		if (!save) return flash('No save yet. Save in the game first (Start → Save).');
+		await addBackup(save, 'manual');
+		backups = await listBackups();
+		flash('Backup kept.');
+	}
+
+	function flash(text: string) {
+		message = text;
+		setTimeout(() => {
+			if (message === text) message = '';
+		}, 3500);
+	}
+
+	const when = (t: number) =>
+		new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+	const reasonLabel: Record<BackupMeta['reason'], string> = {
+		auto: 'In-game save',
+		manual: 'Kept by you',
+		'before-import': 'Before replacing'
+	};
+
+	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).
+	function onVisibility() {
+		if (document.visibilityState === 'hidden' && mode === 'playing') void core.persist();
+	}
+
+	if (import.meta.env.DEV) {
+		// Dev hook for automated browser checks; see devFiles() in vite.config.ts.
+		Object.assign(globalThis, {
+			__utDevBoot: async () =>
+				installAndPlay(new Uint8Array(await (await fetch('/__dev/rom')).arrayBuffer())),
+			__utCore: () => core
+		});
+	}
+</script>
+
+<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+<svelte:document onvisibilitychange={onVisibility} />
+
+<div class="app" class:playing={mode === 'playing'}>
+	{#if mode !== 'playing'}
+		<section class="setup">
+			<h1>Unbound Together</h1>
+			<p class="lede">Play Pokémon Unbound in your browser. Co-op with a partner is on the way.</p>
+
+			{#if mode === 'starting'}
+				<p class="muted">Starting the emulator…</p>
+			{:else if mode === 'ready'}
+				<button class="primary" onclick={play}>Continue playing</button>
+				<label class="secondary">
+					Use a different ROM
+					<input type="file" accept=".gba,.ups" multiple onchange={onRomFiles} hidden />
+				</label>
+			{:else}
+				<label class="primary" class:disabled={busy}>
+					Choose your ROM
+					<input type="file" accept=".gba,.ups" multiple onchange={onRomFiles} disabled={busy} hidden />
+				</label>
+				<p class="muted">
+					Pokémon Unbound 2.1.1.1 (.gba), or Pokémon FireRed (USA) 1.0 together with the official
+					Unbound .ups patch. Your files stay on this device.
+				</p>
+			{/if}
+
+			{#if message}<p class="note" role="status">{message}</p>{/if}
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+			{#if isIos && !standalone}
+				<aside class="tip">
+					For full screen on iPhone, tap Share, then Add to Home Screen, and open Unbound Together
+					from there.
+				</aside>
+			{/if}
+
+			<footer>
+				Unofficial fan project. Not affiliated with Nintendo, Game Freak, The Pokémon Company, or
+				the makers of Pokémon Unbound. Bring your own legally obtained game files.
+			</footer>
+		</section>
+	{/if}
+
+	<div class="console" hidden={mode !== 'playing'}>
+		<div class="screen">
+			<canvas bind:this={canvas} width="240" height="160"></canvas>
+			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
+		</div>
+		<Controls onpress={press} onrelease={release} />
+		{#if message && mode === 'playing'}<p class="toast" role="status">{message}</p>{/if}
+	</div>
+</div>
+
+<dialog bind:this={menu} onclose={() => (menuOpen = false)}>
+	<div class="sheet">
+		<header>
+			<h2>Menu</h2>
+			<button class="text" onclick={closeMenu}>Close</button>
+		</header>
+
+		<button class="row" onclick={togglePause}>{paused ? 'Resume game' : 'Pause game'}</button>
+
+		<h3>Save file</h3>
+		<button class="row" onclick={exportSave}>Export save (.sav)</button>
+		<button class="row" onclick={() => saveInput.click()}>Import save…</button>
+		<input bind:this={saveInput} type="file" accept=".sav" onchange={onSaveFile} hidden />
+		<button class="row" onclick={backupNow}>Keep a backup now</button>
+
+		<h3>Backups</h3>
+		{#if backups.length === 0}
+			<p class="muted">Backups appear here each time you save in the game.</p>
+		{:else}
+			<ul>
+				{#each backups as b (b.id)}
+					<li>
+						<span>
+							{when(b.createdAt)}
+							<small>{reasonLabel[b.reason]}</small>
+						</span>
+						<button class="text" onclick={() => restore(b)}>Restore</button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+</dialog>
+
+<style>
+	.app {
+		min-height: 100dvh;
+	}
+
+	/* ---- Setup ---- */
+	.setup {
+		max-width: 34rem;
+		padding: calc(48px + env(safe-area-inset-top)) 24px 32px;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 14px;
+	}
+	h1 {
+		margin: 0;
+		font-size: clamp(2.4rem, 11vw, 3.6rem);
+		line-height: 0.95;
+		font-weight: 800;
+		font-stretch: 75%;
+		letter-spacing: -0.02em;
+		color: var(--brass);
+	}
+	.lede {
+		margin: 0 0 18px;
+		font-size: 1.15rem;
+		color: var(--moon);
+	}
+	.muted {
+		color: var(--mist);
+		margin: 0;
+		font-size: 0.95rem;
+	}
+	.primary,
+	.secondary {
+		display: inline-block;
+		font: inherit;
+		font-weight: 700;
+		border: 0;
+		border-radius: 14px;
+		cursor: pointer;
+	}
+	.primary {
+		padding: 16px 26px;
+		background: var(--brass);
+		color: var(--night);
+		font-size: 1.1rem;
+		box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.22);
+	}
+	.primary.disabled {
+		opacity: 0.6;
+		pointer-events: none;
+	}
+	.secondary {
+		padding: 10px 0;
+		background: none;
+		color: var(--mist);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.primary:focus-within,
+	.primary:focus-visible,
+	.secondary:focus-within {
+		outline: 2px solid var(--moon);
+		outline-offset: 3px;
+	}
+	.note {
+		margin: 0;
+		color: var(--moon);
+	}
+	.error {
+		margin: 0;
+		padding: 12px 14px;
+		border-left: 3px solid var(--ember);
+		background: rgb(242 120 92 / 0.1);
+		color: var(--moon);
+	}
+	.tip {
+		margin-top: 18px;
+		padding: 14px 16px;
+		border-radius: 12px;
+		background: var(--dusk);
+		color: var(--moon);
+		font-size: 0.95rem;
+	}
+	footer {
+		margin-top: 32px;
+		color: var(--mist);
+		font-size: 0.8rem;
+		max-width: 30rem;
+	}
+
+	/* ---- Console ---- */
+	.console {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		min-height: 100dvh;
+		padding-top: env(safe-area-inset-top);
+		box-sizing: border-box;
+	}
+	.console[hidden] {
+		display: none;
+	}
+	.screen {
+		position: relative;
+		width: 100%;
+		max-width: calc((100dvh - 330px) * 1.5);
+		min-width: min(100%, 360px);
+		margin: 0 auto;
+		aspect-ratio: 3 / 2;
+		background: #000;
+		border-bottom: 3px solid var(--ridge);
+	}
+	canvas {
+		display: block;
+		width: 100% !important;
+		height: 100% !important;
+		image-rendering: pixelated;
+	}
+	.menu-button {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		padding: 6px 12px;
+		border: 0;
+		border-radius: 999px;
+		font: inherit;
+		font-size: 0.8rem;
+		font-weight: 650;
+		background: rgb(22 17 46 / 0.7);
+		color: var(--moon);
+		cursor: pointer;
+	}
+	.toast {
+		position: absolute;
+		left: 50%;
+		top: calc(12px + env(safe-area-inset-top));
+		transform: translateX(-50%);
+		margin: 0;
+		padding: 8px 14px;
+		border-radius: 10px;
+		background: var(--dusk);
+		font-size: 0.9rem;
+		white-space: nowrap;
+	}
+
+	@media (orientation: landscape) and (max-height: 600px) {
+		.console {
+			justify-content: center;
+		}
+		.screen {
+			max-width: none;
+			min-width: 0;
+			width: auto;
+			height: calc(100dvh - 64px - env(safe-area-inset-top));
+			border: 0;
+		}
+	}
+
+	/* ---- Menu sheet ---- */
+	dialog {
+		margin: auto auto 0;
+		padding: 0;
+		width: min(100%, 30rem);
+		max-height: 85dvh;
+		border: 0;
+		border-radius: 20px 20px 0 0;
+		background: var(--dusk);
+		color: var(--moon);
+	}
+	dialog::backdrop {
+		background: rgb(10 8 24 / 0.6);
+	}
+	.sheet {
+		padding: 18px 20px calc(24px + env(safe-area-inset-bottom));
+		display: flex;
+		flex-direction: column;
+	}
+	.sheet header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+	}
+	h2 {
+		margin: 0;
+		font-size: 1.4rem;
+	}
+	h3 {
+		margin: 22px 0 6px;
+		font-size: 1rem;
+		color: var(--mist);
+		font-weight: 600;
+	}
+	.row {
+		text-align: left;
+		padding: 13px 0;
+		border: 0;
+		border-bottom: 1px solid rgb(165 157 201 / 0.18);
+		background: none;
+		color: var(--moon);
+		font: inherit;
+		cursor: pointer;
+	}
+	.text {
+		border: 0;
+		background: none;
+		color: var(--brass);
+		font: inherit;
+		font-weight: 650;
+		cursor: pointer;
+		padding: 6px 0;
+	}
+	ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 10px 0;
+		border-bottom: 1px solid rgb(165 157 201 / 0.18);
+	}
+	li small {
+		display: block;
+		color: var(--mist);
+		font-size: 0.8rem;
+	}
+	button:focus-visible {
+		outline: 2px solid var(--brass);
+		outline-offset: 2px;
+	}
+</style>

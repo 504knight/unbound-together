@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vitest/config';
+import adapter from '@sveltejs/adapter-static';
+import { sveltekit } from '@sveltejs/kit/vite';
+
+/**
+ * Dev-only convenience: serves the developer's own local files (UT_ROM_PATH at
+ * /__dev/rom, UT_SAVE_PATH at /__dev/save) so automated browser checks can run
+ * without a file picker. `apply: 'serve'` keeps it out of builds; loopback only.
+ */
+function devFiles(): Plugin {
+	const routes: Record<string, string> = { '/__dev/rom': 'UT_ROM_PATH', '/__dev/save': 'UT_SAVE_PATH' };
+	return {
+		name: 'ut-dev-files',
+		apply: 'serve',
+		configureServer(server) {
+			for (const [route, envVar] of Object.entries(routes)) {
+				server.middlewares.use(route, (req, res) => {
+					const path = process.env[envVar];
+					const ip = req.socket.remoteAddress ?? '';
+					if (!path || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+						res.statusCode = 404;
+						return res.end();
+					}
+					res.setHeader('Content-Type', 'application/octet-stream');
+					res.end(readFileSync(path));
+				});
+			}
+		}
+	};
+}
+
+// mGBA WASM uses pthreads -> SharedArrayBuffer -> requires cross-origin isolation.
+// The Go server sets the same headers in production (apps/server).
+const crossOriginIsolation = {
+	'Cross-Origin-Opener-Policy': 'same-origin',
+	'Cross-Origin-Embedder-Policy': 'require-corp'
+};
+
+export default defineConfig({
+	plugins: [
+		devFiles(),
+		sveltekit({
+			compilerOptions: {
+				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
+				runes: ({ filename }) =>
+					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+			},
+			adapter: adapter({ fallback: 'index.html' })
+		})
+	],
+	server: { headers: crossOriginIsolation },
+	preview: { headers: crossOriginIsolation },
+	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;
+	// pre-bundling would break those relative URLs.
+	optimizeDeps: { exclude: ['@thenick775/mgba-wasm'] },
+	test: {
+		expect: { requireAssertions: true },
+		projects: [
+			{
+				extends: './vite.config.ts',
+				test: {
+					name: 'server',
+					environment: 'node',
+					include: ['src/**/*.{test,spec}.{js,ts}'],
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+				}
+			}
+		]
+	}
+});

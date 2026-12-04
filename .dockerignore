@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/.svelte-kit
+**/build
+docs
+*.gba
+*.sav
+*.ss[0-9]
+*.ups
+*.bps
+*.ips
+.env
+.env.*
