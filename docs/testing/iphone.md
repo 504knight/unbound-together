@@ -59,3 +59,14 @@ Record the iPhone model, iOS version, and whether each check ran in Safari or th
 | Clock | Unbound's day/night uses the RTC; check in-game time matches the phone | |
 | Memory | No reloads or crashes over 20 minutes of play | |
 | Offline | Airplane mode, open the Home Screen app, Continue | |
+
+## Phase 2A regression (2026-12-04)
+
+Build: vendored thenick775/mgba `c0d1964` + patches 0001–0004, served over mkcert HTTPS. Same device as Phase 1 (iPhone 17, iOS 26.7.2).
+
+| Check | Result |
+|---|---|
+| Boots in Safari and the Home Screen app | Pass (Safari needed a full close and reopen to pick up the new build) |
+| Controls, music, smoothness | Pass |
+| In-game save survives a force-quit (Home Screen app) | Pass; the existing Phase 1 save loaded |
+| Note | Safari and the Home Screen app keep separate storage, so Safari had the ROM but no save. "Continue playing" shows whenever a ROM is installed, even without a save. |

@@ -28,3 +28,9 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# Agent scratch
+.superpowers/
+
+# Committed emulator build (see packages/mgba-wasm/README.md)
+!packages/mgba-wasm/dist/

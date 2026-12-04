@@ -1,0 +1,3 @@
+[submodule "packages/mgba-wasm/vendor/mgba"]
+	path = packages/mgba-wasm/vendor/mgba
+	url = https://github.com/thenick775/mgba.git

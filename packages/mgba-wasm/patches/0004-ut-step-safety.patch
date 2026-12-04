@@ -1,0 +1,155 @@
+Unbound Together patch 0004: race-free step completion, interrupted keys/clock/state slots, exact config restore.
+Applies on top of 0003.
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/platform/wasm/main.c b/src/platform/wasm/main.c
+index 1028b8b..dcd485d 100644
+--- a/src/platform/wasm/main.c
++++ b/src/platform/wasm/main.c
+@@ -1303,35 +1303,39 @@ static void utFrameCallback(struct mCoreThread* thread) {
+ 	if (!utStepped) {
+ 		return;
+ 	}
+-	if (utFrameBudget > 0) {
+-		__atomic_sub_fetch(&utFrameBudget, 1, __ATOMIC_SEQ_CST);
+-	}
+-	if (__atomic_load_n(&utFrameBudget, __ATOMIC_SEQ_CST) == 0) {
++	uint32_t budget = __atomic_load_n(&utFrameBudget, __ATOMIC_SEQ_CST);
++	/* Request the pause BEFORE the budget reads as zero: once JS sees zero it may
++	 * call utStepFrames, whose unpause must find this request to cancel. */
++	if (budget <= 1) {
+ 		mCoreThreadPauseFromThread(thread);
+ 	}
++	if (budget > 0) {
++		__atomic_store_n(&utFrameBudget, budget - 1, __ATOMIC_SEQ_CST);
++	}
+ }
+ 
+ /* The fork's timestepSync loop runs up to 4 frames between pause checks (catch-up
+  * after idle) and lockstepRunLoop stops mid-frame, so a stepped game would overshoot.
+  * Stepped mode uses the plain loop: one runFrame per check. The owner's values are
+  * restored when stepping ends. */
+-static int utSavedTimestepSync = 1;
+-static int utSavedLockstepRunLoop = 1;
++static const char* const utLoopKeys[] = { "timestepSync", "lockstepRunLoop" };
++/* What the main config layer held for each key before stepping (NULL = absent, so
++ * the default layer and setCoreSettings keep working after it is cleared again). */
++static char* utSavedLoopValues[2] = { NULL, NULL };
+ 
+ static void utUseExactFrameLoop(bool exact) {
+ 	struct mCoreConfig* config = &renderer->core->config;
+-	if (exact) {
+-		if (!mCoreConfigGetIntValue(config, "timestepSync", &utSavedTimestepSync)) {
+-			utSavedTimestepSync = 1;
+-		}
+-		if (!mCoreConfigGetIntValue(config, "lockstepRunLoop", &utSavedLockstepRunLoop)) {
+-			utSavedLockstepRunLoop = 1;
++	for (int i = 0; i < 2; ++i) {
++		if (exact) {
++			const char* held = ConfigurationGetValue(&config->configTable, config->port, utLoopKeys[i]);
++			free(utSavedLoopValues[i]);
++			utSavedLoopValues[i] = held ? strdup(held) : NULL;
++			mCoreConfigSetIntValue(config, utLoopKeys[i], 0);
++		} else if (utSavedLoopValues[i]) {
++			mCoreConfigSetValue(config, utLoopKeys[i], utSavedLoopValues[i]);
++		} else {
++			ConfigurationClearValue(&config->configTable, config->port, utLoopKeys[i]);
+ 		}
+-		mCoreConfigSetIntValue(config, "timestepSync", 0);
+-		mCoreConfigSetIntValue(config, "lockstepRunLoop", 0);
+-	} else {
+-		mCoreConfigSetIntValue(config, "timestepSync", utSavedTimestepSync);
+-		mCoreConfigSetIntValue(config, "lockstepRunLoop", utSavedLockstepRunLoop);
+ 	}
+ }
+ 
+@@ -1376,14 +1380,55 @@ EMSCRIPTEN_KEEPALIVE uint32_t utFrameCount(void) {
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void utSetKeys(uint32_t mask) {
+-	if (renderer && renderer->core) {
+-		renderer->core->setKeys(renderer->core, mask);
++	if (!renderer || !renderer->core) {
++		return;
++	}
++	bool threaded = utCoreReady();
++	if (threaded) {
++		mCoreThreadInterrupt(renderer->thread);
++	}
++	renderer->core->setKeys(renderer->core, mask);
++	if (threaded) {
++		mCoreThreadContinue(renderer->thread);
+ 	}
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void utSetRtcFakeEpoch(double epochMs) {
+-	if (renderer && renderer->core) {
+-		renderer->core->rtc.override = RTC_FAKE_EPOCH;
+-		renderer->core->rtc.value = (int64_t) epochMs;
++	if (!renderer || !renderer->core) {
++		return;
+ 	}
++	bool threaded = utCoreReady();
++	if (threaded) {
++		mCoreThreadInterrupt(renderer->thread);
++	}
++	renderer->core->rtc.override = RTC_FAKE_EPOCH;
++	renderer->core->rtc.value = (int64_t) epochMs;
++	if (threaded) {
++		mCoreThreadContinue(renderer->thread);
++	}
++}
++
++/* ---- Unbound Together: state slots with the core thread interrupted (MPL-2.0) ----
++ * Upstream saveStateSlot/loadStateSlot touch the core from the calling thread. */
++static bool utStateSlot(int slot, int flags, bool save) {
++	if (!renderer || !renderer->core) {
++		return false;
++	}
++	bool threaded = utCoreReady();
++	if (threaded) {
++		mCoreThreadInterrupt(renderer->thread);
++	}
++	bool ok = save ? mCoreSaveState(renderer->core, slot, flags) : mCoreLoadState(renderer->core, slot, flags);
++	if (threaded) {
++		mCoreThreadContinue(renderer->thread);
++	}
++	return ok;
++}
++
++EMSCRIPTEN_KEEPALIVE bool utSaveStateSlot(int slot, int flags) {
++	return utStateSlot(slot, flags, true);
++}
++
++EMSCRIPTEN_KEEPALIVE bool utLoadStateSlot(int slot, int flags) {
++	return utStateSlot(slot, flags, false);
+ }
+diff --git a/src/platform/wasm/mgba.d.ts b/src/platform/wasm/mgba.d.ts
+index 7bbc9d8..c1c5e37 100644
+--- a/src/platform/wasm/mgba.d.ts
++++ b/src/platform/wasm/mgba.d.ts
+@@ -259,6 +259,12 @@ declare namespace mGBA {
+     /** Unbound Together: run the cartridge clock from `epochMs` advancing with emulated frames. */
+     utSetRtcFakeEpoch(epochMs: number): void;
+ 
++    /** Unbound Together: save a state slot with the core thread interrupted. */
++    utSaveStateSlot(slot: number): boolean;
++
++    /** Unbound Together: load a state slot with the core thread interrupted. */
++    utLoadStateSlot(slot: number): boolean;
++
+     // custom methods from preamble
+     /**
+      * Attempts to automatically load cheats for the currently loaded game.
+diff --git a/src/platform/wasm/pre.js b/src/platform/wasm/pre.js
+index fadc898..4698f9e 100644
+--- a/src/platform/wasm/pre.js
++++ b/src/platform/wasm/pre.js
+@@ -724,3 +724,6 @@ Module.utIsStepping = () => !!cwrap("utIsStepping", "number", [])();
+ Module.utFrameCount = () => cwrap("utFrameCount", "number", [])() >>> 0;
+ Module.utSetKeys = (mask) => cwrap("utSetKeys", null, ["number"])(mask >>> 0);
+ Module.utSetRtcFakeEpoch = (epochMs) => cwrap("utSetRtcFakeEpoch", null, ["number"])(epochMs);
++// Same default flags as upstream saveStateSlot (0b111111) / loadStateSlot (0b111101).
++Module.utSaveStateSlot = (slot) => !!cwrap("utSaveStateSlot", "number", ["number", "number"])(slot, 0b111111);
++Module.utLoadStateSlot = (slot) => !!cwrap("utLoadStateSlot", "number", ["number", "number"])(slot, 0b111101);

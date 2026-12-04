@@ -1,0 +1,246 @@
+<script lang="ts">
+	// Developer probe: verifies memory-address candidates against save-state fixtures.
+	// Renders nothing outside `vite dev`. Never ships ROM or fixture data anywhere.
+	import { onDestroy, onMount } from 'svelte';
+	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { keysToMask } from '#lib/emulator/keys.ts';
+	import {
+		checkBattleFlags,
+		checkEnemyLead,
+		checkHeldKeys,
+		checkMainCounter,
+		checkParty,
+		checkSaveBlockPointers,
+		type CheckResult,
+		type Read
+	} from '#lib/game/checks.ts';
+	import { decodeMain } from '#lib/game/main-struct.ts';
+	import { hashMemory, maskAt, type InputEvent } from '#lib/game/replay.ts';
+	import { candidate } from '#lib/game/symbols.ts';
+	import { KEYBOARD } from '#lib/input/keyboard.ts';
+
+	const ROM_NAME = 'unbound.gba';
+	const enabled = import.meta.env.DEV;
+
+	let canvas = $state<HTMLCanvasElement>();
+	const core = new MgbaCore();
+	let status = $state('Not started');
+	let fixtureName = $state('overworld.state');
+	let running = $state(false);
+	let results: CheckResult[] = $state([]);
+	let replayHashes: string[] = $state([]);
+
+	const REPLAY_FRAMES = 600;
+	/** From the move menu: A selects FIGHT at frame 30, then the first move at 90. */
+	const REPLAY_SCRIPT: InputEvent[] = [
+		{ frame: 30, mask: keysToMask(['A']) },
+		{ frame: 31, mask: 0 },
+		{ frame: 90, mask: keysToMask(['A']) },
+		{ frame: 91, mask: 0 }
+	];
+
+	onMount(async () => {
+		if (!enabled || !canvas) return;
+		await core.init(canvas);
+		status = 'Emulator ready';
+		Object.assign(globalThis, { __utProbeCore: () => core });
+	});
+
+	onDestroy(() => core.dispose());
+
+	async function boot() {
+		if (!core.hasRom(ROM_NAME)) {
+			status = 'Installing dev ROM…';
+			const res = await fetch('/__dev/rom');
+			if (!res.ok) return void (status = 'No dev ROM: start vite with UT_ROM_PATH');
+			await core.installRom(ROM_NAME, new Uint8Array(await res.arrayBuffer()));
+		}
+		core.start(ROM_NAME);
+		running = true;
+		status = 'Running (battery save loaded). Use the keyboard: arrows, X=A, Z=B, Enter=Start.';
+	}
+
+	async function loadFixture() {
+		const res = await fetch(`/__dev/fixture/${fixtureName}`);
+		if (!res.ok) return void (status = `Fixture not found: ${fixtureName} (set UT_FIXTURE_DIR)`);
+		await core.loadStateBytes(new Uint8Array(await res.arrayBuffer()));
+		status = `Loaded ${fixtureName}`;
+	}
+
+	async function fetchFixture(name: string): Promise<Uint8Array> {
+		const res = await fetch(`/__dev/fixture/${name}`);
+		if (!res.ok) throw new Error(`Fixture not found: ${name} (put it in UT_FIXTURE_DIR)`);
+		return new Uint8Array(await res.arrayBuffer());
+	}
+
+	/** Runs every runtime check on both fixtures with the game frozen between steps. */
+	async function runChecks() {
+		const read: Read = (address, length) => core.readBytes(address, length);
+		const gMain = () => decodeMain(core.readBytes(candidate('gMain').address, 0x40));
+		const out: CheckResult[] = [];
+		try {
+			core.setStepped(true);
+			status = 'Checking overworld.state…';
+			await core.loadStateBytes(await fetchFixture('overworld.state'));
+			out.push(...checkParty(read, 'overworld'));
+			out.push(...checkSaveBlockPointers(read, 'overworld'));
+			out.push(checkBattleFlags(read, 'overworld', false));
+			const before = gMain();
+			await core.stepFrames(60);
+			out.push(checkMainCounter(before, gMain(), 60, 'overworld'));
+			const mask = keysToMask(['B']);
+			core.setKeys(mask);
+			await core.stepFrames(2);
+			out.push(checkHeldKeys(gMain(), mask, 'overworld'));
+			core.setKeys(0);
+
+			status = 'Checking trainer-battle.state…';
+			await core.loadStateBytes(await fetchFixture('trainer-battle.state'));
+			out.push(...checkParty(read, 'trainer-battle'));
+			out.push(checkBattleFlags(read, 'trainer-battle', true));
+			out.push(checkEnemyLead(read, 'trainer-battle'));
+			status = `${out.filter((r) => r.pass).length}/${out.length} checks passed`;
+		} catch (e) {
+			status = `Checks stopped: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			core.setKeys(0);
+			core.setStepped(false);
+			results = out;
+		}
+	}
+
+	async function replayOnce(state: Uint8Array): Promise<string> {
+		core.setStepped(true);
+		await core.loadStateBytes(state);
+		// A save state carries its own clock mode, so the fake epoch goes on after loading.
+		core.setRtcFakeEpoch(Date.UTC(2026, 0, 1));
+		for (let f = 0; f < REPLAY_FRAMES; f++) {
+			core.setKeys(maskAt(REPLAY_SCRIPT, f));
+			await core.stepFrames(1);
+		}
+		return hashMemory((address, length) => core.readBytes(address, length));
+	}
+
+	/** Same state + same inputs + same clock must give the same memory, run after run. */
+	async function runReplay() {
+		replayHashes = [];
+		try {
+			const state = await fetchFixture('trainer-battle.state');
+			for (let run = 1; run <= 2; run++) {
+				status = `Replay run ${run}/2…`;
+				replayHashes = [...replayHashes, await replayOnce(state)];
+			}
+			const same = replayHashes[0] === replayHashes[1];
+			status = same ? 'Replay deterministic: both runs match' : 'Replay MISMATCH between runs';
+		} catch (e) {
+			status = `Replay stopped: ${e instanceof Error ? e.message : String(e)}`;
+		} finally {
+			core.setKeys(0);
+			core.setStepped(false);
+		}
+	}
+
+	function copyResults() {
+		void navigator.clipboard.writeText(JSON.stringify(results, null, 2));
+		status = 'Results copied as JSON';
+	}
+
+	async function exportState() {
+		const bytes = await core.saveStateBytes();
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>]));
+		a.download = fixtureName;
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+		status = `Exported ${fixtureName} (${bytes.length} bytes). Move it to ~/.unbound-fixtures/.`;
+	}
+
+	function onKey(e: KeyboardEvent, down: boolean) {
+		const button = KEYBOARD[e.code];
+		if (!running || !button || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+		e.preventDefault();
+		if (down && !e.repeat) core.press(button);
+		if (!down) core.release(button);
+	}
+</script>
+
+<svelte:window onkeydown={(e) => onKey(e, true)} onkeyup={(e) => onKey(e, false)} />
+
+{#if enabled}
+	<main>
+		<h1>Address probe</h1>
+		<canvas bind:this={canvas} width="240" height="160"></canvas>
+		<p role="status">{status}</p>
+		<div class="row">
+			<button onclick={boot} disabled={running}>Boot dev ROM</button>
+			<input bind:value={fixtureName} aria-label="Fixture file name" />
+			<button onclick={loadFixture} disabled={!running}>Load fixture</button>
+			<button onclick={exportState} disabled={!running}>Export state</button>
+			<button onclick={runChecks} disabled={!running}>Run checks</button>
+			<button onclick={copyResults} disabled={results.length === 0}>Copy JSON</button>
+			<button onclick={runReplay} disabled={!running}>Run replay</button>
+		</div>
+		{#if replayHashes.length}
+			<p>Replay SHA-1 (EWRAM+IWRAM after {REPLAY_FRAMES} frames): <code>{replayHashes.join(' · ')}</code></p>
+		{/if}
+		{#if results.length}
+			<table>
+				<thead>
+					<tr><th>Fixture</th><th>Symbol</th><th>Check</th><th>Observed</th><th>Result</th></tr>
+				</thead>
+				<tbody>
+					{#each results as r, i (i)}
+						<tr class:fail={!r.pass}>
+							<td>{r.fixture}</td><td>{r.symbol}</td><td>{r.check}</td><td>{r.observed}</td>
+							<td>{r.pass ? 'pass' : 'FAIL'}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</main>
+{:else}
+	<p>The probe is only available under <code>vite dev</code>.</p>
+{/if}
+
+<style>
+	main {
+		padding: 16px;
+		display: grid;
+		gap: 10px;
+		max-width: 60rem;
+	}
+	h1 {
+		margin: 0;
+		font-size: 1.4rem;
+	}
+	canvas {
+		width: 480px;
+		height: 320px;
+		image-rendering: pixelated;
+		background: #000;
+	}
+	.row {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+	table {
+		border-collapse: collapse;
+		font-size: 0.85rem;
+	}
+	td,
+	th {
+		text-align: left;
+		padding: 4px 8px;
+		border-bottom: 1px solid #3b3170;
+	}
+	tr.fail td {
+		color: #f2785c;
+	}
+	button,
+	input {
+		font: inherit;
+		padding: 6px 10px;
+	}
+</style>

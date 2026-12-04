@@ -1,0 +1,97 @@
+Unbound Together patch 0001: memory access (utReadBlock/utWriteBlock + JS/TS bindings).
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/platform/wasm/main.c b/src/platform/wasm/main.c
+index 0a4ac5b..5db1ca6 100644
+--- a/src/platform/wasm/main.c
++++ b/src/platform/wasm/main.c
+@@ -1257,3 +1257,37 @@ int main() {
+ 	free(renderer);
+ 	return 0;
+ }
++
++/* ---- Unbound Together: memory access (MPL-2.0) ----
++ * Reads/writes the emulated bus while the core thread is interrupted, so a
++ * copy never observes a half-executed frame. Returns bytes copied (0 if no game).
++ */
++static bool utCoreReady(void) {
++	return renderer && renderer->core && renderer->thread && mCoreThreadIsActive(renderer->thread);
++}
++
++EMSCRIPTEN_KEEPALIVE uint32_t utReadBlock(uint32_t address, uint32_t length, uint8_t* out) {
++	if (!utCoreReady() || !out) {
++		return 0;
++	}
++	struct mCore* core = renderer->core;
++	mCoreThreadInterrupt(renderer->thread);
++	for (uint32_t i = 0; i < length; ++i) {
++		out[i] = core->busRead8(core, address + i);
++	}
++	mCoreThreadContinue(renderer->thread);
++	return length;
++}
++
++EMSCRIPTEN_KEEPALIVE uint32_t utWriteBlock(uint32_t address, uint32_t length, const uint8_t* in) {
++	if (!utCoreReady() || !in) {
++		return 0;
++	}
++	struct mCore* core = renderer->core;
++	mCoreThreadInterrupt(renderer->thread);
++	for (uint32_t i = 0; i < length; ++i) {
++		core->busWrite8(core, address + i, in[i]);
++	}
++	mCoreThreadContinue(renderer->thread);
++	return length;
++}
+diff --git a/src/platform/wasm/mgba.d.ts b/src/platform/wasm/mgba.d.ts
+index 7a746b8..65c311b 100644
+--- a/src/platform/wasm/mgba.d.ts
++++ b/src/platform/wasm/mgba.d.ts
+@@ -232,6 +232,15 @@ declare namespace mGBA {
+   };
+ 
+   export interface mGBAEmulator extends EmscriptenModule {
++    /**
++     * Unbound Together: copy `length` bytes of the emulated bus starting at `address`.
++     * Returns an empty array when no game is running.
++     */
++    utReadBytes(address: number, length: number): Uint8Array;
++
++    /** Unbound Together: write bytes to the emulated bus. Returns bytes written (0 if no game). */
++    utWriteBytes(address: number, data: Uint8Array): number;
++
+     // custom methods from preamble
+     /**
+      * Attempts to automatically load cheats for the currently loaded game.
+diff --git a/src/platform/wasm/pre.js b/src/platform/wasm/pre.js
+index 112aeef..cc5d1cc 100644
+--- a/src/platform/wasm/pre.js
++++ b/src/platform/wasm/pre.js
+@@ -693,3 +693,26 @@ Module.linkLocalGetStatus = () => {
+     activePlayer: running ? activePlayer : undefined,
+   };
+ };
++
++// ---- Unbound Together: memory access (MPL-2.0) ----
++Module.utReadBytes = (address, length) => {
++  const read = cwrap("utReadBlock", "number", ["number", "number", "number"]);
++  const ptr = _malloc(length);
++  try {
++    const copied = read(address >>> 0, length >>> 0, ptr);
++    return HEAPU8.slice(ptr, ptr + copied);
++  } finally {
++    _free(ptr);
++  }
++};
++
++Module.utWriteBytes = (address, data) => {
++  const write = cwrap("utWriteBlock", "number", ["number", "number", "number"]);
++  const ptr = _malloc(data.length);
++  try {
++    HEAPU8.set(data, ptr);
++    return write(address >>> 0, data.length >>> 0, ptr);
++  } finally {
++    _free(ptr);
++  }
++};

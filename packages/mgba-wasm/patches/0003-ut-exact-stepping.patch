@@ -1,0 +1,48 @@
+Unbound Together patch 0003: stepped mode runs exactly one frame per pause check.
+Applies on top of 0002.
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+diff --git a/src/platform/wasm/main.c b/src/platform/wasm/main.c
+index 4af7584..1028b8b 100644
+--- a/src/platform/wasm/main.c
++++ b/src/platform/wasm/main.c
+@@ -1311,11 +1311,38 @@ static void utFrameCallback(struct mCoreThread* thread) {
+ 	}
+ }
+ 
++/* The fork's timestepSync loop runs up to 4 frames between pause checks (catch-up
++ * after idle) and lockstepRunLoop stops mid-frame, so a stepped game would overshoot.
++ * Stepped mode uses the plain loop: one runFrame per check. The owner's values are
++ * restored when stepping ends. */
++static int utSavedTimestepSync = 1;
++static int utSavedLockstepRunLoop = 1;
++
++static void utUseExactFrameLoop(bool exact) {
++	struct mCoreConfig* config = &renderer->core->config;
++	if (exact) {
++		if (!mCoreConfigGetIntValue(config, "timestepSync", &utSavedTimestepSync)) {
++			utSavedTimestepSync = 1;
++		}
++		if (!mCoreConfigGetIntValue(config, "lockstepRunLoop", &utSavedLockstepRunLoop)) {
++			utSavedLockstepRunLoop = 1;
++		}
++		mCoreConfigSetIntValue(config, "timestepSync", 0);
++		mCoreConfigSetIntValue(config, "lockstepRunLoop", 0);
++	} else {
++		mCoreConfigSetIntValue(config, "timestepSync", utSavedTimestepSync);
++		mCoreConfigSetIntValue(config, "lockstepRunLoop", utSavedLockstepRunLoop);
++	}
++}
++
+ EMSCRIPTEN_KEEPALIVE bool utSetStepped(bool on) {
+ 	if (!utCoreReady()) {
+ 		return false;
+ 	}
+ 	mCoreThreadInterrupt(renderer->thread);
++	if (on != utStepped) {
++		utUseExactFrameLoop(on);
++	}
+ 	renderer->thread->frameCallback = on ? utFrameCallback : NULL;
+ 	__atomic_store_n(&utFrameBudget, 0, __ATOMIC_SEQ_CST);
+ 	utStepped = on;
