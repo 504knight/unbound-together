@@ -42,8 +42,10 @@ The partner should look like part of the scene: it dims with the scene in the ev
 
 **Hiding**
 
-- A reader returns whether the script-lock byte is set.
-- The overlay draws nothing for the partner while it is set (the same as during a battle). The "on another map" note is unchanged.
+- **Refined while planning:** the overlay hides the partner whenever the existing `isSafePoint` is false.
+- That check combines the script lock with `gMain.callback2 == CB2_Overworld`, and both are already verified.
+- So battles, the bag and other full-screen menus are covered too, replacing the battle-only check.
+- The "on another map" note is unchanged.
 
 **Verification** (project rule: no claims without evidence)
 
