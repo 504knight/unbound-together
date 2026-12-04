@@ -114,3 +114,8 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
   - The guest writes back only if its end slots match the host's and at least one Pokémon came back. Otherwise it restores its own state.
   - "Restore my pre-battle state" is offered after a desync or a lost partner. Verified for the host: after the guest window closed, the restore returned to the overworld with party `[a6373e7b, be225d42]` and count 2.
   - `guest-mons` and the host setup now run once.
+- **Battle 4 after the fixes:** a scripted, unattended run. The start was taken 11 frames later, so the random rolls differed and Gible did not faint.
+  - 3,727 frames at 60 fps, with 63 matched checkpoints including the end-frame hash.
+  - Identical end slots in both windows.
+  - Write-back went through: HP 31 → 28, EXP unchanged at 1000.
+  - The host's party was clean afterwards.
