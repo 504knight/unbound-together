@@ -125,3 +125,38 @@ describe('MgbaCore save callbacks', () => {
 		core.dispose();
 	});
 });
+
+/** Files plus a loaded game that, like mGBA, writes its in-memory save back when unloaded. */
+function fakeFsModule() {
+	const files = new Map<string, Uint8Array>();
+	let loadedSave: string | null = null;
+	const unload = () => {
+		if (loadedSave) files.set(loadedSave, new Uint8Array(8).fill(0xff));
+		loadedSave = null;
+	};
+	return {
+		files,
+		FS: { writeFile: (path: string, data: Uint8Array) => files.set(path, data) },
+		FSSync: async () => {},
+		quitGame: unload,
+		loadGame: (romPath: string) => {
+			unload();
+			loadedSave = romPath.replace('/data/games/', '/data/saves/').replace(/\.gba$/, '.sav');
+			return true;
+		},
+		addCoreCallbacks: () => {},
+		utSetStepped: () => true
+	};
+}
+
+describe('MgbaCore.importSave', () => {
+	it('keeps the imported save when a game is already running', async () => {
+		const mod = fakeFsModule();
+		const core = new MgbaCore();
+		(core as unknown as { m: unknown }).m = mod;
+		core.start('unbound.gba');
+		const save = Uint8Array.of(1, 2, 3, 4);
+		await core.importSave('unbound.gba', save);
+		expect(mod.files.get('/data/saves/unbound.sav')).toEqual(save);
+	});
+});
