@@ -6,7 +6,9 @@
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import {
 		checkBattleFlags,
+		checkBattleMons,
 		checkEnemyLead,
+		checkInBattleLoop,
 		checkHeldKeys,
 		checkMainCounter,
 		checkParty,
@@ -99,6 +101,8 @@
 			out.push(...checkParty(read, 'trainer-battle'));
 			out.push(checkBattleFlags(read, 'trainer-battle', true));
 			out.push(checkEnemyLead(read, 'trainer-battle'));
+			out.push(checkInBattleLoop(gMain(), 'trainer-battle'));
+			out.push(...checkBattleMons(read, 'trainer-battle'));
 			status = `${out.filter((r) => r.pass).length}/${out.length} checks passed`;
 		} catch (e) {
 			status = `Checks stopped: ${e instanceof Error ? e.message : String(e)}`;

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	checkBattleFlags,
 	checkEnemyLead,
+	checkBattleMons,
 	checkHeldKeys,
+	checkInBattleLoop,
 	checkMainCounter,
 	checkParty,
 	checkSaveBlockPointers,
@@ -106,5 +108,23 @@ describe('frame-driven gMain checks', () => {
 	it('requires the game to see exactly the keys we set', () => {
 		expect(checkHeldKeys(main(0, 0x1), 0x1, 'overworld').pass).toBe(true);
 		expect(checkHeldKeys(main(0, 0x0), 0x1, 'overworld').pass).toBe(false);
+	});
+});
+
+describe('battle checks', () => {
+	const u16 = (n: number) => new Uint8Array(new Uint16Array([n]).buffer);
+	const main = (callback2: number): MainState => ({ callback1: 0, callback2, vblankCounter2: 0, heldKeysRaw: 0 });
+
+	it('recognizes the battle main loop by gMain.callback2 === BattleMainCB2', () => {
+		expect(checkInBattleLoop(main(0x08011101), 'battle').pass).toBe(true);
+		expect(checkInBattleLoop(main(0x08000001), 'battle').pass).toBe(false);
+	});
+
+	it('matches each battler to the party Pokémon it was loaded from', () => {
+		const base = { [PARTY]: plainMon(496, 12), 0x2023bcc: new Uint8Array([2]), 0x2023bce: new Uint8Array([0, 0, 0, 0]) };
+		const ok = fakeBus({ ...base, 0x2023be4: u16(496) });
+		const bad = fakeBus({ ...base, 0x2023be4: u16(25) });
+		expect(checkBattleMons(ok, 'battle')[0].pass).toBe(true);
+		expect(checkBattleMons(bad, 'battle')[0].pass).toBe(false);
 	});
 });

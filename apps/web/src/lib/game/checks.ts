@@ -4,7 +4,7 @@
  */
 import type { MainState } from './main-struct';
 import { decodePartyMon, PARTY_MON_SIZE } from './pokemon';
-import { candidate } from './symbols';
+import { BATTLE_MON_SIZE, candidate, codeAnchor } from './symbols';
 
 export type Read = (address: number, length: number) => Uint8Array;
 
@@ -103,4 +103,37 @@ export function checkHeldKeys(main: MainState, expectedMask: number, fixture: st
 		observed: hex(main.heldKeysRaw),
 		pass: main.heldKeysRaw === expectedMask
 	};
+}
+
+export function checkInBattleLoop(main: MainState, fixture: string): CheckResult {
+	const expected = codeAnchor('BattleMainCB2');
+	return {
+		symbol: 'BattleMainCB2',
+		check: `gMain.callback2 is BattleMainCB2 (${hex(expected)}) in battle`,
+		fixture,
+		observed: hex(main.callback2),
+		pass: main.callback2 === expected
+	};
+}
+
+/** Each active battler's species must equal the party Pokémon it was loaded from (even banks: player, odd: enemy). */
+export function checkBattleMons(read: Read, fixture: string): CheckResult[] {
+	const count = read(candidate('gBattlersCount').address, 1)[0];
+	const indexes = new DataView(read(candidate('gBattlerPartyIndexes').address, 8).buffer);
+	const results: CheckResult[] = [];
+	for (let bank = 0; bank < Math.min(count, 4); bank++) {
+		const slot = indexes.getUint16(bank * 2, true);
+		const party = candidate(bank % 2 === 0 ? 'gPlayerParty' : 'gEnemyParty').address;
+		const mon = slot < 6 ? decodePartyMon(read(party + slot * PARTY_MON_SIZE, PARTY_MON_SIZE)) : null;
+		const bytes = read(candidate('gBattleMons').address + bank * BATTLE_MON_SIZE, 2);
+		const species = bytes[0] | (bytes[1] << 8);
+		results.push({
+			symbol: 'gBattleMons',
+			check: `bank ${bank} species matches its party slot ${slot}`,
+			fixture,
+			observed: `battler ${species}, party ${mon?.species ?? 'empty'}`,
+			pass: mon !== null && species === mon.species
+		});
+	}
+	return results;
 }

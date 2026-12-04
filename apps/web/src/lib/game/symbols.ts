@@ -20,7 +20,15 @@ export const CANDIDATES = [
 	c('gSaveBlock2', 0x300500c, 4),
 	c('gMain', 0x30030f0, 0x40),
 	c('gBattleTypeFlags', 0x2022b4c, 4),
-	c('gBattleOutcome', 0x2023e8a, 1)
+	c('gBattleOutcome', 0x2023e8a, 1),
+	c('gActiveBattler', 0x2023bc4, 1),
+	c('gBattleExecBuffer', 0x2023bc8, 4),
+	c('gBattlersCount', 0x2023bcc, 1),
+	c('gBattlerPartyIndexes', 0x2023bce, 8),
+	c('gBattleMons', 0x2023be4, 4 * 0x58),
+	c('gBattleMainFunc', 0x3004f84, 4),
+	c('gLeveledUpInBattle', 0x3004fd4, 1),
+	c('gBattlerControllerFuncs', 0x3004fe0, 16)
 ] as const satisfies readonly Candidate[];
 
 export type CandidateName = (typeof CANDIDATES)[number]['name'];
@@ -30,3 +38,29 @@ export function candidate(name: CandidateName): Candidate {
 	if (!found) throw new Error(`Unknown candidate ${name}`);
 	return found;
 }
+
+/** Vanilla FireRed functions (Thumb, bit 0 set) that Unbound is expected to keep in place. */
+export interface CodeAnchor {
+	name: string;
+	address: number;
+	source: 'CFRU BPRE.ld';
+}
+
+const a = (name: string, address: number): CodeAnchor => ({ name, address, source: 'CFRU BPRE.ld' });
+
+export const CODE_ANCHORS = [
+	a('BattleMainCB2', 0x08011101),
+	a('SetControllerToPlayer', 0x0802e315),
+	a('PlayerBufferRunCommand', 0x0802e3b5)
+] as const satisfies readonly CodeAnchor[];
+
+export type CodeAnchorName = (typeof CODE_ANCHORS)[number]['name'];
+
+export function codeAnchor(name: CodeAnchorName): number {
+	const found = CODE_ANCHORS.find((x) => x.name === name);
+	if (!found) throw new Error(`Unknown code anchor ${name}`);
+	return found.address;
+}
+
+/** struct BattlePokemon (CFRU include/battle.h): species is the first u16. */
+export const BATTLE_MON_SIZE = 0x58;
