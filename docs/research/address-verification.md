@@ -168,3 +168,24 @@ Static: the owner's ROM, read by a local script (the ROM did not leave the machi
 | `gSpecialVar_LastResult` (0x800D) | 0x20370D0                                  | –                                                                | The leader routine stores the trainer ID here; `trainerbattle 3 0x800D` follows; 442 refs                                                          | static only                               |
 | Var 0x50DF                        | expanded var                               | 0 on the owner's save (`host-trainer.state`)                     | The leader routine selects one of four IDs per gym by its value (0–3; others use the value-0 ID)                                                   | static; meaning of each value not checked |
 | Gym leader trainer IDs            | `apps/web/src/lib/campaign/gym-leaders.ts` | None yet: needs `gym1-before.state`                              | Leader routine run in a Thumb interpreter for gyms 1–8 × var 0x50DF 0–5; all 32 IDs are class 0x54 entries of `gTrainers`, one leader name per gym | static (see `gym-leaders.md`)             |
+
+## EXP award (Phase 4 spike 1, 2026-12-05)
+
+Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in `guest-exp.md`). Static: Unbound's `atk23_getexp` at 0x089E1C4C, read from the ROM.
+
+| What                               | Address / offset     | Runtime evidence                                             | Static evidence                                       | Status                   |
+| ---------------------------------- | -------------------- | ------------------------------------------------------------ | ----------------------------------------------------- | ------------------------ |
+| `gBattleScripting.expStateTracker` | 0x2023FC4 + 0x1C     | 0 → 1 → 4 → 5 → 6/1 loop → 7 while EXP is awarded; 7 at rest | `ldrb [r4,#0x1C]` on the 0x2023FC4 literal in `atk23` | **verified**             |
+| `gBattleStruct`                    | pointer at 0x2023FE8 | Points to a struct whose fields below behave as documented   | Literal in `atk23`                                    | **verified**             |
+| `expGetterMonId`                   | +0x10                | 0 → 5 in each pass                                           | `ldrb [r3,#0x10]` in `atk23`                          | **verified**             |
+| `expValue` (pass)                  | +0x50                | 0 in the participants pass, 1 in the Exp. Share pass         | `ldrh [r3,#0x50]` picks the divisor                   | **verified**             |
+| `sentInPokes`                      | +0x53                | 1 at `Start`, shifted to 0                                   | CFRU layout                                           | **verified**             |
+| `givenExpMons`                     | +0xDF                | 0 → 1 when enemy slot 0 fainted                              | CFRU layout                                           | **verified**             |
+| `expGetterBank`                    | +0x8F                | Not watched                                                  | CFRU layout                                           | unverified               |
+| `gBattleMoveDamage`                | 0x2023D50            | 106, then 61: equal to each EXP gain                         | Literal in `atk23`                                    | **verified** (EXP use)   |
+| `gSentPokesToOpponent`             | 0x2023F4E            | 1 (Gible sent in)                                            | Literal in `atk23`                                    | **verified**             |
+| Party EXP                          | slot + 0x24 (u32)    | 1009 → 1115 and 729 → 790, matching `gBattleMoveDamage`      | CFRU plain layout                                     | **verified**             |
+| Flag 0x9F2 (Exp. Share)            | expanded flag        | 1 on the owner's save; the Exp. Share pass ran               | `FlagGet(0x9F2)` in `atk23`                           | **verified**             |
+| Flag 0x16E0 (hard level cap)       | expanded flag        | 1 on the owner's save                                        | `FlagGet(0x16E0)` at 0x089E15BC and 0x08A10474        | static (cap not reached) |
+| Var 0x50F6 (Lucky Egg level)       | expanded var         | 0 on the owner's save                                        | `VarGet(0x50F6)` after the hold-effect 0x28 check     | static                   |
+| `GetCurrentLevelCap`               | 0x08A10474 (code)    | –                                                            | Run in a Thumb interpreter; table in `guest-exp.md`   | static                   |
