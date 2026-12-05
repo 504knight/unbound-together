@@ -62,7 +62,7 @@ Read by running the ROM routine in a small Thumb interpreter, with every flag, v
 | 0, 2, 3 and others | 20       | 26  | 32  | 36  | 45  | 52  | 57  | 61  | 75  | 100        |
 
 - **Flag 0x16E0 clear:** the cap is 100 (none).
-- **Var 0x5010:** after 4 badges, the next step also needs var 0x5010 ≠ 0. With it at 0, the cap stays at the 4-badge value minus 4 or 5 (40 at difficulty 0).
+- **Var 0x5010:** the cap stops at 40 after 4 badges (37 at 0x50DF = 1), and goes no higher, whatever the badges, until var 0x5010 ≠ 0. The table's 4-badge column already includes that step (45 and 43).
 - **Var 0x50DF = 3, unless flag 0x16E4 is set:** the cap is raised to the highest level in the party, counting slots 0–5. It counts only slots 0–2 in a tag battle (`BATTLE_TYPE_INGAME_PARTNER`) or when flag 0x170B is set.
 
 ## Which reads would use the host's identity
