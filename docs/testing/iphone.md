@@ -132,12 +132,12 @@ Run the server as in Option A (the Phase 3 command above also works). Both phone
 
 Same setup. Watch the partner while they walk, run and stop; then walk and run past them while they stand still.
 
-| Check                                                                                                          | Result |
-| -------------------------------------------------------------------------------------------------------------- | ------ |
-| Partner walking and running looks as smooth as your own player: even speed, legs moving every step, no hitches |        |
-| Running past a standing partner: the partner stays on its tile and doesn't slide against the map               |        |
-| Partner stops on the right tile and faces the way they last turned                                             |        |
-| On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit)     |        |
-| Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                       |        |
-| Evening and night: the partner dims like your own character; through a door, both fade together                |        |
-| Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards          |        |
+| Check                                                                                                                     | Result |
+| ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Partner walking and running looks as smooth as your own player: even speed, legs moving every step, no hitches            |        |
+| Running past a standing partner: the partner stays on its tile and doesn't slide against the map                          |        |
+| Partner stops on the right tile and faces the way they last turned                                                        |        |
+| On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit)                |        |
+| Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                                  |        |
+| Evening and night: the partner dims like your own character; at a door it disappears, and reappears dimmed after the fade |        |
+| Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards                     |        |

@@ -69,21 +69,76 @@ export function applyTint(colors: Uint8Array, tint: Tint): Uint8Array {
 	return out;
 }
 
-/**
- * The tint now, from the local player's OBJ palette slot. A pair that doesn't fit (read a
- * frame apart mid-fade) or no slot keeps the last tint, so the partner never flashes bright.
- */
-export class TintTracker {
-	#last: Tint = NO_TINT;
+/** `colors` with each tint applied in turn (a screen fade, then the time of day). */
+export function applyTints(colors: Uint8Array, tints: readonly Tint[]): Uint8Array {
+	return tints.reduce(applyTint, colors);
+}
 
-	at(read: Read, slot: number | null): Tint {
-		if (slot === null) return this.#last;
+const sameTint = (a: Tint, b: Tint) =>
+	a.coeff === b.coeff && a.r === b.r && a.g === b.g && a.b === b.b;
+const sameBytes = (a: Uint8Array | null, b: Uint8Array) =>
+	!!a && a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * The scene's tint now, from the local player's OBJ palette slot, in two stages as the game
+ * applies them:
+ * - **fade:** gPlttBufferUnfaded → gPlttBufferFaded: screen fades (the same blend) or weather.
+ *   A change that is not one blend (weather) counts as none.
+ * - **scene:** gPlttBufferFaded → hardware: Unbound's time of day (CFRU dns.c), which writes
+ *   hardware in VBlank right after copying the faded colours there untinted.
+ *
+ * A read can land between that copy and the tint and fit "no tint", so a new scene tint is
+ * taken only once reads in different emulator frames agree, and "no tint" only after
+ * NO_TINT_FRAMES of them: the display and the game can stay in step for several frames,
+ * while a real end of the tint (dawn, going indoors behind a fade) is rare and slow. A read that fits nothing, or
+ * no palette slot, keeps the last tint, so the partner never flashes bright at night. Fits
+ * are redone only when the colours change: nearly never, frame to frame.
+ */
+/** Emulator frames "no tint" must hold before a tint is dropped: half a second. */
+const NO_TINT_FRAMES = 30;
+
+export class TintTracker {
+	#fade: Tint = NO_TINT;
+	#scene: Tint = NO_TINT;
+	#pending: { tint: Tint; since: number } | null = null;
+	#fadeIn: Uint8Array | null = null;
+	#sceneIn: Uint8Array | null = null;
+	#sceneFit: Tint | null = null;
+
+	at(read: Read, slot: number | null, frame: number): readonly Tint[] {
+		if (slot !== null) this.#update(read, slot, frame);
+		return [this.#fade, this.#scene];
+	}
+
+	#update(read: Read, slot: number, frame: number): void {
 		const unfaded = read(
 			candidate('gPlttBufferUnfaded').address + OBJ_PALETTE_OFFSET + slot * 32,
 			32
 		);
+		const faded = read(candidate('gPlttBufferFaded').address + OBJ_PALETTE_OFFSET + slot * 32, 32);
 		const hardware = read(OBJ_PALETTE_RAM + slot * 32, 32);
-		this.#last = fitTint(unfaded, hardware) ?? this.#last;
-		return this.#last;
+		const both = (a: Uint8Array, b: Uint8Array) => Uint8Array.of(...a, ...b);
+		const fadeIn = both(unfaded, faded);
+		if (!sameBytes(this.#fadeIn, fadeIn)) {
+			this.#fadeIn = fadeIn;
+			this.#fade = fitTint(unfaded, faded) ?? NO_TINT;
+		}
+		const sceneIn = both(faded, hardware);
+		if (!sameBytes(this.#sceneIn, sceneIn)) {
+			this.#sceneIn = sceneIn;
+			this.#sceneFit = fitTint(faded, hardware);
+		}
+		const fit = this.#sceneFit;
+		if (!fit || sameTint(fit, this.#scene)) {
+			this.#pending = null;
+			return;
+		}
+		const p = this.#pending;
+		if (!p || !sameTint(p.tint, fit)) {
+			this.#pending = { tint: fit, since: frame };
+		} else if (frame - p.since >= (fit.coeff === 0 ? NO_TINT_FRAMES : 1)) {
+			this.#scene = fit;
+			this.#pending = null;
+		}
 	}
 }

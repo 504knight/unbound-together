@@ -39,7 +39,7 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From the partner sprite (2026-12-04)
 
-- [x] **Tint the partner at night.** The partner now takes the scene's tint, screen fades included (ADR 0003).
+- [x] **Tint the partner at night.** The partner now takes the scene's tint (ADR 0003). Screen fades combined with the night tint, and weather, are unit-tested only: check a rainy route at night when a fixture exists.
 - [ ] **Pixel layering (lower priority).** The partner is now hidden during conversations, menus, scenes and battles (`isSafePoint`). It still draws above roofs, treetops and tall grass. Drawing it under them would mean copying the console's layer order, using the BG control registers (I/O, not yet in the patch 0006 memory map).
 - [ ] **Other hair styles, bikes and surfing are unobserved.** A customised girl and boy passed on the phones (2026-12-04). If a look's frames are built in RAM, the sender falls back to the marker; check a bike and surfing on the phones.
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).

@@ -45,9 +45,17 @@ The sender describes its own player's current frame as a **ROM address**, and th
 ## Limits (accepted for v1)
 
 - **Tinted like the scene (2026-12-04).**
-  - The receiver fits the game's palette blend, `c + (((blend − c) × coeff) >> 4)` per channel (CFRU `dns.c`; screen fades use the same blend), from its own player's unfaded and hardware colours. It applies that blend to the partner's colours (`lib/game/scene-tint.ts`).
+  - The receiver fits the game's palette blend, `c + (((blend − c) × coeff) >> 4)` per channel, from its own player's colours. It applies the blend to the partner's colours (`lib/game/scene-tint.ts`).
+  - The fit runs in two stages, as the game applies them:
+    - unfaded → `gPlttBufferFaded`: screen fades use the same blend, and a weather change that isn't one blend counts as none;
+    - faded → hardware: CFRU's time of day (`dns.c`).
   - The fit is exact at 13:00 and at 21:00 on the fixture.
-  - A read that doesn't fit, for example two palettes read a frame apart mid-fade, keeps the last tint, so the partner never flashes bright.
-  - The fallback marker stays untinted.
+  - The two-stage handling of screen fades and weather is unit-tested only. Door and warp fades run while the partner is hidden anyway.
+  - **Guards:**
+    - In VBlank the game copies the faded colours to hardware before blending them, so a read can fit "no tint". A new tint is taken only when reads in different emulator frames agree, and dropping the tint needs 30 frames of agreement.
+    - A read that fits nothing keeps the last tint.
+  - **Limits:**
+    - The fallback marker stays untinted.
+    - The tint needs the local player's own sprite to be read (`SpriteReader.paletteSlot`); while it fails closed, the last tint is kept.
 - **Layering.** Like the marker, the sprite draws above roofs, grass and text boxes, and is hidden in battle.
 - **Verified on the default boy look and one customised boy** (skin, hair colour, outfit and trim). A girl's customised look, other hair styles, bikes and surfing use the same fields but are not yet observed. If a look's frames are built in RAM rather than ROM, the sender fails closed to the marker.

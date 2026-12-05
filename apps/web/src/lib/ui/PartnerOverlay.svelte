@@ -8,7 +8,7 @@
 	import { partnerScreenPos } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
 	import { CameraTracker } from '#lib/game/camera.ts';
-	import { applyTint, type Tint } from '#lib/game/scene-tint.ts';
+	import { applyTints, type Tint } from '#lib/game/scene-tint.ts';
 	import type { PlayerState } from '#lib/game/player-state.ts';
 	import { walkFrame } from '#lib/game/walk-cycle.ts';
 	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
@@ -20,8 +20,8 @@
 		/** True while the game isn't showing the plain overworld: a battle, a menu, a
 		 * conversation or a scene. */
 		hidden: () => boolean;
-		/** The scene's tint now (time of day, screen fades), applied to the partner's colours. */
-		tint: () => Tint;
+		/** Follows the scene's tint (screen fade, then time of day); call once per frame. */
+		tint: () => readonly Tint[];
 		/** Reads this player's emulator memory (bus addresses): the camera, and the ROM the
 		 * partner's sprite comes from. */
 		readMemory: (address: number, length: number) => Uint8Array;
@@ -48,6 +48,8 @@
 		ctx.clearRect(0, 0, 240, 160);
 		const self = readSelf();
 		room.publish(self, frame++);
+		// Every frame, drawn or not, so the tint is current when the partner reappears.
+		const tints = tint();
 		// Where the camera is, mid-step included, so the partner stays on its tile while the
 		// local player walks or runs. Read every frame, partner or not, so it stays current.
 		const me = self && camera.at(rom, self, emulatorFrame());
@@ -71,7 +73,7 @@
 		const own = sent && walkFrame(rom, sent, partner);
 		const look = sent && own ? { ...sent, ...own } : sent;
 		// Tinted like the scene; the frame cache is keyed by colour, so a steady tint decodes once.
-		const ref = look && { ...look, colors: applyTint(look.colors, tint()) };
+		const ref = look && { ...look, colors: applyTints(look.colors, tints) };
 		const sprite = ref && spriteImage(ref);
 		if (ref && sprite) {
 			// Bottom centre of the sprite on the bottom centre of the partner's tile, as the game

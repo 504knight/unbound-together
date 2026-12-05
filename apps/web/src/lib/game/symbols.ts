@@ -43,6 +43,7 @@ export const CANDIDATES = [
 	c('gEventObjects', 0x2036e38, 16 * 0x24),
 	c('gSprites', 0x202063c, 64 * 0x44),
 	c('gPlttBufferUnfaded', 0x20371f8, 0x400, 'runtime search (ADR 0003)'),
+	c('gPlttBufferFaded', 0x20375f8, 0x400, 'runtime search (ADR 0003)'),
 	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
 	c('gSpriteCoordOffsetY', 0x2021bca, 2),
 	c('sScriptContext2Enabled', 0x3000f9c, 1)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Read } from './checks';
-import { applyTint, fitTint, NO_TINT, TintTracker } from './scene-tint';
+import { applyTint, applyTints, fitTint, TintTracker } from './scene-tint';
 
 /** BGR555 words <-> little-endian bytes. */
 const bytes = (w: number[]) => Uint8Array.from(w.flatMap((v) => [v & 0xff, v >> 8]));
@@ -84,30 +84,107 @@ describe('fitTint and applyTint', () => {
 
 describe('TintTracker', () => {
 	const UNFADED_OBJ = 0x20371f8 + 0x200;
+	const FADED_OBJ = 0x20375f8 + 0x200;
 	const HW_OBJ = 0x05000200;
 	const SLOT = 2;
-	function bus(unfaded: Uint8Array, hardware: Uint8Array): Read {
+	/** The game's three copies: untinted, after screen fades / weather, and hardware. */
+	function bus(unfaded: Uint8Array, faded: Uint8Array, hardware: Uint8Array): Read {
 		const mem = new Map<number, number>();
 		unfaded.forEach((b, i) => mem.set(UNFADED_OBJ + SLOT * 32 + i, b));
+		faded.forEach((b, i) => mem.set(FADED_OBJ + SLOT * 32 + i, b));
 		hardware.forEach((b, i) => mem.set(HW_OBJ + SLOT * 32 + i, b));
 		return (a, n) => Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
 	}
-	const night = blend(palette, 8, 5, 5, 15);
+	const NIGHT = [4, 5, 0, 21] as const;
+	const night = (p: Uint8Array) => blend(p, ...NIGHT);
+	const atNight = bus(palette, palette, night(palette));
+	/** Two reads in different emulator frames: a new tint is taken once seen twice. */
+	const settled = (t: TintTracker, read: Read, frame: number) => {
+		t.at(read, SLOT, frame);
+		return t.at(read, SLOT, frame + 1);
+	};
+
+	it('tints at night once two frames agree', () => {
+		const t = new TintTracker();
+		expect(applyTints(partner, t.at(atNight, SLOT, 1))).toEqual(partner);
+		expect(applyTints(partner, t.at(atNight, SLOT, 2))).toEqual(night(partner));
+	});
+
+	it('does not flash untinted when a read lands before the night tint is applied', () => {
+		const t = new TintTracker();
+		settled(t, atNight, 1);
+		// In VBlank the game copies the faded colours to hardware, then tints them.
+		const between = bus(palette, palette, palette);
+		expect(applyTints(partner, t.at(between, SLOT, 3))).toEqual(night(partner));
+		expect(applyTints(partner, t.at(atNight, SLOT, 4))).toEqual(night(partner));
+	});
+
+	it('drops the tint only after half a second of reads that agree (display and game in step)', () => {
+		const t = new TintTracker();
+		settled(t, atNight, 1);
+		const between = bus(palette, palette, palette);
+		for (let f = 3; f < 20; f++) t.at(between, SLOT, f); // 17 frames in a row in the gap
+		expect(applyTints(partner, t.at(between, SLOT, 20))).toEqual(night(partner));
+		t.at(atNight, SLOT, 21); // one good read resets it
+		for (let f = 22; f < 52; f++) t.at(between, SLOT, f);
+		expect(applyTints(partner, t.at(between, SLOT, 51))).toEqual(night(partner));
+		expect(applyTints(partner, t.at(between, SLOT, 52))).toEqual(partner); // dawn, or indoors
+	});
+
+	it('a second read in the same frame does not confirm a new tint', () => {
+		const t = new TintTracker();
+		settled(t, atNight, 1);
+		const between = bus(palette, palette, palette);
+		t.at(between, SLOT, 3);
+		expect(applyTints(partner, t.at(between, SLOT, 3))).toEqual(night(partner));
+	});
+
+	it('follows a screen fade at night in two stages', () => {
+		const t = new TintTracker();
+		const faded = blend(palette, 8, 0, 0, 0);
+		const r = bus(palette, faded, night(faded));
+		expect(applyTints(partner, settled(t, r, 1))).toEqual(night(blend(partner, 8, 0, 0, 0)));
+	});
+
+	it('keeps the night tint when weather changes the colours in a way that is not a blend', () => {
+		const t = new TintTracker();
+		const weather = scrambled(palette);
+		expect(applyTints(partner, settled(t, bus(palette, weather, night(weather)), 1))).toEqual(
+			night(partner)
+		);
+	});
 
 	it('keeps the last tint when a read does not fit', () => {
 		const t = new TintTracker();
-		const first = t.at(bus(palette, night), SLOT);
-		expect(first.coeff).toBeGreaterThan(0);
-		expect(t.at(bus(palette, scrambled(palette)), SLOT)).toEqual(first);
+		settled(t, atNight, 1);
+		const torn = bus(palette, palette, scrambled(palette));
+		expect(applyTints(partner, settled(t, torn, 3))).toEqual(night(partner));
 	});
 
 	it('keeps the last tint when there is no palette slot', () => {
 		const t = new TintTracker();
-		const first = t.at(bus(palette, night), SLOT);
-		expect(t.at(bus(palette, palette), null)).toEqual(first);
+		settled(t, atNight, 1);
+		expect(applyTints(partner, t.at(bus(palette, palette, palette), null, 5))).toEqual(
+			night(partner)
+		);
 	});
 
 	it('starts with no tint', () => {
-		expect(new TintTracker().at(bus(palette, palette), null)).toEqual(NO_TINT);
+		expect(applyTints(partner, new TintTracker().at(atNight, null, 1))).toEqual(partner);
+	});
+
+	it('does not refit when the colours have not changed', () => {
+		const t = new TintTracker();
+		const calls = { n: 0 };
+		const counting: Read = (a, n) => {
+			calls.n++;
+			return atNight(a, n);
+		};
+		settled(t, counting, 1);
+		const reads = calls.n;
+		const start = performance.now();
+		for (let f = 3; f < 203; f++) t.at(counting, SLOT, f);
+		expect(calls.n - reads).toBe(600); // still reads every frame (3 × 32 bytes)…
+		expect(performance.now() - start).toBeLessThan(50); // …but fits only when they change
 	});
 });

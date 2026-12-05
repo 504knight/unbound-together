@@ -134,7 +134,7 @@
 	const peek = (a: number, n: number) => core.peekBytes(a, n);
 	const hidden = () => !isSafePoint(peek);
 	const tintTracker = new TintTracker();
-	const tint = () => tintTracker.at(peek, spriteReader.paletteSlot);
+	const tint = () => tintTracker.at(peek, spriteReader.paletteSlot, core.frameCount());
 
 	onDestroy(() => {
 		stopCampaign();
