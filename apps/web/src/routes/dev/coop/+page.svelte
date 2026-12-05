@@ -6,9 +6,9 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 	import { parseMessage, type CoopMessage } from '#lib/coop/messages.ts';
-	import { CoopSession, type Role } from '#lib/coop/session.ts';
+	import { BattleSession } from '#lib/coop/battle-session.ts';
+	import { ownerOf, packKeys, type Side as Role } from '#lib/coop/turn-lockstep.ts';
 	import { writeBack } from '#lib/coop/write-back.ts';
-	import { routeKeys } from '#lib/coop/routing.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
 	import { LAB_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
@@ -383,10 +383,15 @@
 	// ---- Two windows: one co-op battle (E4-E5) ----
 	const auto = params.get('auto') === '1';
 	let channel: BroadcastChannel | undefined;
-	let session: CoopSession | undefined = $state();
+	let session: BattleSession | undefined = $state();
 	let held = 0;
 	let helloAnswered = false;
-	let hostEnd: { frame: number; slots: Uint8Array[] } | undefined;
+	/** The host's result (guest side) and this window's own. */
+	let hostResult: { endFrame: number; slotsSha256: string } | undefined;
+	let myResult: { endFrame: number; slotsSha256: string } | undefined;
+	/** Lab handshake: the partner said hello with the same ROM. */
+	let partnerReady = false;
+	let byeSent = false;
 	/** Each side's own pre-battle state: what a stopped or refused battle restores. */
 	let guestStash: Uint8Array | undefined;
 	let hostPreBattle: Uint8Array | undefined;
@@ -438,11 +443,18 @@
 				__utE7: () => ({ rules: e7?.rules, log: e7?.log ?? [] }),
 				__utE9c: () => ({ log: e9c?.log ?? [], stats: e9c?.stats() })
 			});
-			session = new CoopSession(me, {
+			session = new BattleSession(me, {
 				emu: core,
-				send,
+				transport: {
+					sendInput: (firstFrame, words) => send({ t: 'input', firstFrame, words }),
+					sendChecksum: (frame, sha1) => send({ t: 'hash', frame, sha1 }),
+					sendResult: (r) => {
+						myResult = r;
+						send({ t: 'result', ...r });
+					}
+				},
 				now: () => performance.now(),
-				romSha1: sha,
+				localWord: () => packKeys((auto ? autoMask(session?.frame ?? 0) : 0) | held, null),
 				afterFrame: () => {
 					const snap = readBattleSnapshot(read, 0);
 					let routing = false;
@@ -476,7 +488,7 @@
 			});
 			send({ t: 'hello', role: me, romSha1: sha });
 			status = 'Waiting for the partner window…';
-			requestAnimationFrame(() => void loop());
+			nextFrame(() => void loop());
 		} catch (e) {
 			status = `Stopped: ${e instanceof Error ? e.message : String(e)}`;
 		}
@@ -486,23 +498,30 @@
 
 	async function onMessage(m: CoopMessage, sha: string) {
 		if (!session) return;
-		if (m.t === 'hello' && !helloAnswered && m.role !== session.role) {
-			helloAnswered = true;
-			send({ t: 'hello', role: session.role, romSha1: sha });
+		if (m.t === 'hello' && m.role !== session.me) {
+			if (m.romSha1 !== sha) {
+				status = `Partner runs a different ROM (${m.romSha1.slice(0, 8)}…)`;
+				return;
+			}
+			partnerReady = true;
+			if (!helloAnswered) {
+				helloAnswered = true;
+				send({ t: 'hello', role: session.me, romSha1: sha });
+			}
 		}
-		session.receive(m);
-		if (session.error) status = session.error;
-		if (m.t === 'hello' && session.role === 'guest' && session.phase === 'preparing' && !monsSent) {
+		if (m.t === 'input') session.receiveInput(m.firstFrame, m.words);
+		if (m.t === 'hash') session.receiveChecksum(m.frame, m.sha1);
+		if (m.t === 'bye') {
+			byeSent = true; // the partner already knows
+			session.stop(`Partner left: ${m.reason}`);
+		}
+		const preparing = partnerReady && session.phase === 'ready';
+		if (m.t === 'hello' && session.me === 'guest' && preparing && !monsSent) {
 			monsSent = true;
 			send({ t: 'guest-mons', mons: guestSent.map((x) => Array.from(x)) });
 			status = 'Sent my Pokémon; the host is setting up the battle…';
 		}
-		if (
-			m.t === 'guest-mons' &&
-			session.role === 'host' &&
-			session.phase === 'preparing' &&
-			!setupStarted
-		) {
+		if (m.t === 'guest-mons' && session.me === 'host' && preparing && !setupStarted) {
 			setupStarted = true;
 			try {
 				await hostSetup(m.mons.map((x) => Uint8Array.from(x)));
@@ -512,14 +531,14 @@
 				send({ t: 'bye', reason });
 			}
 		}
-		if (m.t === 'start' && session.role === 'guest' && session.phase === 'preparing') {
+		if (m.t === 'start' && session.me === 'guest' && preparing) {
 			await core.loadStateBytes(Uint8Array.from(m.state));
 			core.setRtcFakeEpoch(m.epochMs);
 			solo.guestLead = m.guestSlot3Species;
 			beginBattle();
 		}
-		if (m.t === 'end' && session.role === 'guest') {
-			hostEnd = { frame: m.frame, slots: m.slots.map((x) => Uint8Array.from(x)) };
+		if (m.t === 'result' && session.me === 'guest') {
+			hostResult = m;
 			await maybeFinishGuest();
 		}
 	}
@@ -578,6 +597,36 @@
 		return inLoop && frame % 30 < 3 ? keysToMask(['A']) : 0;
 	}
 
+	/**
+	 * The next display frame. A hidden tab or an occluded window gets no animation frames,
+	 * so the lab's two windows could not both run; while hidden, a message-channel tick
+	 * (not throttled like timers) paces the loop at about 60 Hz instead.
+	 */
+	const hiddenTick = new MessageChannel();
+	let pendingFrame: (() => void) | undefined;
+	let hiddenLast = 0;
+	function runFrame() {
+		const f = pendingFrame;
+		pendingFrame = undefined;
+		f?.();
+	}
+	hiddenTick.port1.onmessage = () => {
+		if (!pendingFrame) return;
+		if (!document.hidden) return void requestAnimationFrame(runFrame);
+		if (performance.now() - hiddenLast < 16) return void hiddenTick.port2.postMessage(0);
+		hiddenLast = performance.now();
+		runFrame();
+	};
+	function nextFrame(f: () => void) {
+		pendingFrame = f;
+		if (document.hidden) hiddenTick.port2.postMessage(0);
+		else requestAnimationFrame(runFrame);
+	}
+	// A frame queued on requestAnimationFrame never comes once the tab is hidden.
+	addEventListener('visibilitychange', () => {
+		if (document.hidden && pendingFrame) hiddenTick.port2.postMessage(0);
+	});
+
 	let waitStart = 0;
 	let ticking = false;
 	async function loop() {
@@ -586,8 +635,7 @@
 		if (session.phase === 'battling' && !ticking) {
 			ticking = true;
 			const before = session.frame;
-			const mask = (auto ? autoMask(before) : 0) | held;
-			await session.tick(mask);
+			await session.tick();
 			const now = performance.now();
 			if (session.frame === before) {
 				if (!waitStart) waitStart = now;
@@ -595,25 +643,24 @@
 			} else waitStart = 0;
 			stats.frames = session.frame;
 			const eb = core.readBytes(candidate('gBattleExecBuffer').address, 4);
-			turn =
-				routeKeys({ execBuffer: new DataView(eb.buffer).getUint32(0, true) }, 0, 1) === 1
-					? 'guest'
-					: 'host';
+			turn = ownerOf(new DataView(eb.buffer).getUint32(0, true));
 			stats.hashes = session.hashesMatched;
 			ticking = false;
 		}
 		if (session.phase === 'ended' && !stats.endedAt) {
 			stats.endedAt = performance.now();
 			status = `Battle over at frame ${session.endFrame}`;
-			if (session.role === 'guest') await maybeFinishGuest();
+			if (session.me === 'guest') await maybeFinishGuest();
 			else await finishHost();
 		}
-		if (session.phase === 'desynced' || session.phase === 'partner-lost') {
-			status = `Stopped (${session.phase}): ${session.error}`;
+		if (session.phase === 'stopped') {
+			status = `Stopped: ${session.error}`;
 			phase = session.phase;
+			if (!byeSent) send({ t: 'bye', reason: session.error });
+			byeSent = true;
 			return;
 		}
-		requestAnimationFrame(() => void loop());
+		nextFrame(() => void loop());
 	}
 
 	const hexOf = (m: Uint8Array) => Array.from(m, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -652,11 +699,11 @@
 
 	/** Guest: slots must match the host's, then write them back into the guest's own party. */
 	async function maybeFinishGuest() {
-		if (!session || session.phase !== 'ended' || !hostEnd || !guestStash || result) return;
+		if (!session || session.phase !== 'ended' || !hostResult || !myResult || !guestStash || result)
+			return;
 		const mine = session.endSlots.filter((m) => m.some((b) => b !== 0));
 		const same =
-			hostEnd.frame === session.endFrame &&
-			session.endSlots.every((m, i) => hexOf(m) === hexOf(hostEnd!.slots[i]));
+			hostResult.endFrame === myResult.endFrame && hostResult.slotsSha256 === myResult.slotsSha256;
 		await loadState(guestStash); // always back to the guest's own world first
 		if (!same || mine.length === 0) {
 			result = JSON.stringify({
@@ -783,7 +830,7 @@
 					{turn === role ? 'Your turn' : `Waiting for ${turn}…`}
 				</p>
 			{/if}
-			{#if (phase === 'desynced' || phase === 'partner-lost') && !restored}
+			{#if phase === 'stopped' && !restored}
 				<div class="row">
 					<button onclick={restorePreBattle}>Restore my pre-battle state</button>
 				</div>
