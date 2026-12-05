@@ -189,3 +189,31 @@ func (g *Gateway) TickBattles(ctx context.Context) {
 		}
 	}
 }
+
+// battlePresence tells userID's room battle that they went offline or came back.
+// push also sends them the battle's status (after a Hello, which has no ring to replay).
+func (g *Gateway) battlePresence(ctx context.Context, userID string, online, push bool) {
+	state, _, ok := g.rooms.StateFor(userID)
+	if !ok {
+		return
+	}
+	g.bmu.Lock()
+	defer g.bmu.Unlock()
+	b := g.battles[state.RoomId]
+	if b == nil {
+		return
+	}
+	if _, member := b.RoleOf(userID); !member {
+		return
+	}
+	var e battle.Effects
+	if online {
+		e = b.Online(userID)
+	} else {
+		e = b.Offline(userID, g.now())
+	}
+	if push && !e.Status {
+		g.sendReliable(userID, &pb.Envelope{Payload: &pb.Envelope_BattleStatus{BattleStatus: b.StatusFor(userID, g.now())}})
+	}
+	g.apply(ctx, b, e)
+}

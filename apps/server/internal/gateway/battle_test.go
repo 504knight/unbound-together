@@ -84,6 +84,8 @@ type duel struct {
 	host, guest *client
 	id          string
 	guestID     string
+	guestAck    *pb.HelloAck
+	url         string
 	pool        *pgxpool.Pool
 	g           *Gateway
 	clock       *clock
@@ -102,7 +104,7 @@ func requested(t *testing.T) *duel {
 		t.Fatalf("gym %d", st.Gym)
 	}
 	waitState(t, b, pb.BattleState_BATTLE_STATE_REQUESTED)
-	return &duel{host: a, guest: b, id: st.BattleId, guestID: bAck.UserId, pool: pool, g: g, clock: clk}
+	return &duel{host: a, guest: b, id: st.BattleId, guestID: bAck.UserId, guestAck: bAck, url: url, pool: pool, g: g, clock: clk}
 }
 
 // active takes a requested battle to ACTIVE with a two-chunk start.
@@ -280,5 +282,79 @@ func TestABattleMessageForAnotherBattleIsRefused(t *testing.T) {
 	d.guest.send(env(&pb.BattleAccept{BattleId: "not-this-one"}))
 	if code := next(t, d.guest, errorMsg).Code; code != pb.ErrorCode_ERROR_CODE_NO_BATTLE {
 		t.Fatalf("code %v", code)
+	}
+}
+
+// waitGrace returns the next status whose partner_grace_ms satisfies ok.
+func waitGrace(t *testing.T, c *client, ok func(uint32) bool) *pb.BattleStatus {
+	t.Helper()
+	for {
+		if st := next(t, c, battleStatus); ok(st.PartnerGraceMs) {
+			return st
+		}
+	}
+}
+
+// resumeGuest reconnects the guest's session on a new socket.
+func (d *duel) resumeGuest(t *testing.T) *client {
+	t.Helper()
+	g2 := dial(t, d.url)
+	g2.send(&pb.Envelope{Payload: &pb.Envelope_SessionResume{SessionResume: &pb.SessionResume{
+		ResumeToken: d.guestAck.ResumeToken, LastSeq: d.guest.lastSeq}}})
+	if g2.must(2*time.Second).GetResumeAck() == nil {
+		t.Fatal("expected ResumeAck")
+	}
+	return g2
+}
+
+func TestPartnerDropDuringActiveStartsGraceThenDisconnects(t *testing.T) {
+	d := active(t)
+	d.guest.ws.CloseNow()
+	if st := waitGrace(t, d.host, func(ms uint32) bool { return ms > 0 }); st.PartnerGraceMs < 24000 {
+		t.Fatalf("grace %d ms", st.PartnerGraceMs)
+	}
+	d.clock.advance(26 * time.Second)
+	d.g.TickBattles(context.Background())
+	waitState(t, d.host, pb.BattleState_BATTLE_STATE_DISCONNECTED)
+	waitState(t, d.resumeGuest(t), pb.BattleState_BATTLE_STATE_DISCONNECTED)
+	if s := d.row(t); s != "BATTLE_STATE_DISCONNECTED" {
+		t.Fatalf("row %s", s)
+	}
+}
+
+func TestResumeWithinGraceReplaysThePartnersInputs(t *testing.T) {
+	d := active(t)
+	d.guest.ws.CloseNow()
+	waitGrace(t, d.host, func(ms uint32) bool { return ms > 0 })
+	d.host.send(env(&pb.BattleInput{BattleId: d.id, FirstFrame: 0, Keys: make([]uint32, 100)}))
+	g2 := d.resumeGuest(t)
+	waitGrace(t, d.host, func(ms uint32) bool { return ms == 0 })
+	g2.send(env(&pb.BattleResume{BattleId: d.id, NextFrame: 40}))
+	got := next(t, g2, battleInput)
+	if got.FirstFrame != 40 || got.FirstFrame+uint32(len(got.Keys))-1 != 99 {
+		t.Fatalf("replayed %d..+%d", got.FirstFrame, len(got.Keys))
+	}
+}
+
+// A reloaded page has no emulator state to resume from: it learns of the battle from the
+// status pushed after Hello, and aborts it.
+func TestAReconnectWithNoBattleInMemoryAbortsIt(t *testing.T) {
+	d := active(t)
+	g2, _ := helloAs(t, d.url, "Misty", d.guestAck.UserToken)
+	st := waitState(t, g2, pb.BattleState_BATTLE_STATE_ACTIVE)
+	g2.send(env(&pb.BattleAbort{BattleId: st.BattleId, Reason: "reloaded"}))
+	if st := waitState(t, d.host, pb.BattleState_BATTLE_STATE_FAILED); st.Reason != "reloaded" {
+		t.Fatalf("reason %q", st.Reason)
+	}
+	waitState(t, g2, pb.BattleState_BATTLE_STATE_FAILED)
+}
+
+func TestOfflineBeforeActiveCancels(t *testing.T) {
+	d := requested(t)
+	d.guest.send(env(&pb.BattleAccept{BattleId: d.id}))
+	waitState(t, d.host, pb.BattleState_BATTLE_STATE_ACCEPTED)
+	d.guest.ws.CloseNow()
+	if st := waitState(t, d.host, pb.BattleState_BATTLE_STATE_CANCELLED); st.Reason != "guest went offline" {
+		t.Fatalf("reason %q", st.Reason)
 	}
 }

@@ -202,6 +202,7 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 		case inRoom:
 			g.broadcastState(u.ID)
 			g.pushCampaign(ctx, u.ID)
+			g.battlePresence(ctx, u.ID, true, true)
 		}
 		return c, nil
 	}
@@ -233,6 +234,7 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: sess.UserID, Online: true}}})
 	}
+	g.battlePresence(ctx, sess.UserID, true, false)
 	return c, nil
 }
 
@@ -273,6 +275,9 @@ func (g *Gateway) disconnect(c *conn) {
 	g.sendMu.Unlock()
 	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: c.sess.UserID, Online: false}}})
+	}
+	if current {
+		g.battlePresence(context.Background(), c.sess.UserID, false, false)
 	}
 }
 
