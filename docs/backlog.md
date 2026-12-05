@@ -73,7 +73,7 @@ Things only the owner can do. Each points to where its steps are.
 - [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
 - [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
 - [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
-- [ ] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes (proposed 2026-12-05).
+- [x] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes: accepted by the owner, 2026-12-05.
 
 ## Open questions
 

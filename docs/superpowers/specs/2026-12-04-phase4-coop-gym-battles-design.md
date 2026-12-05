@@ -226,7 +226,7 @@ New messages in `packages/protocol/proto/unbound/v1/battle.proto`, all reliable 
 
 ## Spike results (2026-12-05)
 
-The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **The writes these answers need are collected in [ADR 0006](../../adr/0006-coop-battle-memory-writes.md), proposed for the owner's agreement. No spike so far needs a ROM patch, but most answers were seen once, on lab stand-ins. Each item says what it was seen on.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
+The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **The writes these answers need are collected in [ADR 0006](../../adr/0006-coop-battle-memory-writes.md), accepted by the owner on 2026-12-05. No spike so far needs a ROM patch, but most answers were seen once, on lab stand-ins. Each item says what it was seen on.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
 
 1. **Guest EXP: works on 1 battle (E7: Kelly, 1 guest Pokémon in slot 3, guest rules identical to the host's).**
    - Each frame, the client keeps CFRU's EXP loop running past slot 2 and replaces the amount for each guest slot with `guestExpGain`, the guest's own rules: no trade bonus, the guest's cap, Exp. Share and game-clear bonuses. It also rewrites the number in the "gained N Exp. Points" message.

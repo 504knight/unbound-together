@@ -1,6 +1,6 @@
 # ADR 0006: Memory writes for co-op gym battles (Phase 4, slice 1)
 
-- **Status:** proposed, 2026-12-05. Needs the owner's agreement (CLAUDE.md: anything that writes to emulator memory or alters gameplay).
+- **Status:** accepted, 2026-12-05. The owner agreed to it as written (CLAUDE.md: anything that writes to emulator memory or alters gameplay needs an ADR and the owner's agreement).
 - **Builds on:** [ADR 0001](0001-coop-battle-mechanism.md), the tag conversion, guest injection and bank 2 hand-over. Those writes are unchanged.
 - **Evidence:** `docs/research/battle-spike.md` E7–E10 and E9b; addresses in `docs/research/address-verification.md`.
 
