@@ -155,7 +155,9 @@ const GYMS: GymScript[] = [
 			{ op: 'clearFlag', flag: 0x161a }
 		],
 		requires: 'not-located',
-		skip: ['clearflag 0x1 (FLAG_TEMP_1, cleared on map load)']
+		skip: [
+			'clearflag 0x1 (FLAG_TEMP_1: vanilla FireRed clears it on map load; not checked in Unbound)'
+		]
 	}
 ];
 

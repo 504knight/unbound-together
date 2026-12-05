@@ -53,18 +53,18 @@ Updated 2026-12-04 (design `docs/superpowers/specs/2026-12-04-full-gym-recipes-d
 - **Left out, with the reason in each recipe's `skipped`:**
   - `settrainerflag`: the owner decided gym trainers stay unbeaten, so the partner can still battle them.
   - The item gift (`C1`): backlog. The bag layout is not verified, and the TM should end up in both players' bags.
-  - Gym 8's `clearflag 0x1`: `FLAG_TEMP_1`, cleared on map load.
+  - Gym 8's `clearflag 0x1`: `FLAG_TEMP_1`, which vanilla FireRed clears on map load (`ClearTempFieldEventData`; not checked in Unbound).
 
 ## When a recipe applies
 
 A recipe applies only once the partner has reached that gym in their own story, so no story is skipped. The applier waits, holding later events, and the panel says "Gym n: recorded when you reach it in the story".
 
-| Gym | Badge script sets 0x5011 to | Ready when 0x5011 ≥ | Evidence (static scan of `setvar`/`compare 0x5011`, 2026-12-04)     |
-| --- | --------------------------- | ------------------- | ------------------------------------------------------------------- |
-| 1   | 21                          | 20                  | `setvar 0x5011 20` at 0x09E86EAE; `compare 0x5011 20` at 0x08BA69DC |
-| 2   | 32                          | 31                  | `setvar 0x5011 31` at 0x09E684BD; `compare 0x5011 31` at 0x09E79BF9 |
-| 3   | 41                          | 40                  | `setvar 0x5011 40` at 0x09E565E7; `compare 0x5011 40` at 0x09E561E2 |
-| 4–8 | not touched                 | not located         | 0x5011 runs 0–42 and stops after gym 3                              |
+| Gym | Badge script sets 0x5011 to | Ready when 0x5011 ≥ | Evidence (static scan of `setvar`/`compare 0x5011`, 2026-12-04)                    |
+| --- | --------------------------- | ------------------- | ---------------------------------------------------------------------------------- |
+| 1   | 21                          | 20                  | `setvar 0x5011 20` at 0x09E86EAE; `compare 0x5011 20` at 0x08BA69DC                |
+| 2   | 32                          | 31                  | `setvar 0x5011 31` at 0x09E684BD and 0x09E68586; `compare 0x5011 31` at 0x09E79BF9 |
+| 3   | 41                          | 40                  | `setvar 0x5011 40` at 0x09E565E7; `compare 0x5011 40` at 0x09E561E2                |
+| 4–8 | not touched                 | not located         | 0x5011 runs 0–42 and stops after gym 3                                             |
 
 Gyms 4–8 have no ready check yet, so they never apply, DEV included. The panel says they need an app update. A partner who already holds that badge counts the event as applied.
 
@@ -74,6 +74,7 @@ The writes and the ready values come from reading the ROM's scripts. Nothing has
 
 - No gym fixtures exist yet. A recipe becomes `verified` when a `gymN-before.state` / `gymN-after.state` pair in the probe's _Diff states_ shows the same writes as the recipe, and the partner's game continues normally after applying it.
 - The before state should also show the partner at the gym with 0x5011 at the ready value above.
+- Each ready value must be shown to mean "at the gym", not just "somewhere before it". Decode every `compare 0x5011 <ready>` site (and both `setvar 0x5011 31` sites for gym 2) to see what it gates: if it is a forced scene or a gift on the way to the gym, raising the var would skip it, and the ready value must move.
 - Gyms 4–8 also need their ready check located.
 
 The applier refuses `candidate` recipes outside DEV builds (`?recipes=candidate` in DEV only).
