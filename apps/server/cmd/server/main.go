@@ -59,6 +59,10 @@ func run(log *slog.Logger) error {
 	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), campaign.NewLog(pool), battle.NewStore(pool), time.Now, splitList(os.Getenv("WS_ORIGINS")))
 	mux := http.NewServeMux()
 	mux.Handle("/ws", gw)
+	if os.Getenv("UT_DEV_ANY_TRAINER") == "1" {
+		battle.AllowAnyTrainer = true
+		log.Warn("UT_DEV_ANY_TRAINER=1: any trainer may be fought together (dev only)")
+	}
 	if os.Getenv("UT_DEV_EVENTS") == "1" {
 		// Development only: lets a local script record campaign events until Phase 4's
 		// battles do. Never set this in production.

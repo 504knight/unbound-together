@@ -74,6 +74,8 @@ export interface BattleClientDeps {
 	backup(save: Uint8Array, reason: BackupReason): Promise<void>;
 	/** Dev flag forwarded to BattleSession. */
 	corruptChecksumAt?: number;
+	/** Dev flag: offer any trainer, as gym 0 (the server must run with UT_DEV_ANY_TRAINER=1). */
+	anyTrainer?: boolean;
 }
 
 type Mode =
@@ -201,7 +203,7 @@ export class BattleClient {
 		if (!partner?.online) return;
 		const trainer = emu.readBytes(candidate('gTrainerBattleOpponent_A').address, 2);
 		const trainerId = trainer[0] | (trainer[1] << 8);
-		const gym = gymForTrainer(trainerId);
+		const gym = gymForTrainer(trainerId) ?? (this.deps.anyTrainer ? 0 : null);
 		if (gym === null) {
 			this.#offered = true; // not a gym leader: nothing to offer for this setup
 			return;

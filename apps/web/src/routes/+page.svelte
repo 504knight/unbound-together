@@ -114,7 +114,8 @@
 					: null,
 			now,
 			keys: () => held,
-			backup: addBackup
+			backup: addBackup,
+			...devBattleFlags()
 		});
 		startBattleLoop();
 		const readMem = (a: number, n: number) => core.readBytes(a, n);
@@ -167,6 +168,17 @@
 				.finally(() => (battleStepping = false));
 		};
 		battleRaf = requestAnimationFrame(frame);
+	}
+
+	/** Dev-only battle flags (Task 14): `?anyTrainer=1`, `?corruptChecksumAt=<frame>`. */
+	function devBattleFlags(): { anyTrainer?: boolean; corruptChecksumAt?: number } {
+		if (!import.meta.env.DEV) return {};
+		const q = new URLSearchParams(location.search);
+		const corrupt = Number(q.get('corruptChecksumAt'));
+		return {
+			anyTrainer: q.get('anyTrainer') === '1',
+			corruptChecksumAt: Number.isInteger(corrupt) && corrupt > 0 ? corrupt : undefined
+		};
 	}
 
 	/** One line for the Pokémon in a party slot of the game's current memory. */

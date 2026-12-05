@@ -99,9 +99,13 @@ type Battle struct {
 }
 
 // New returns a REQUESTED battle, or ErrNotAGym.
+// AllowAnyTrainer is a dev-only switch (UT_DEV_ANY_TRAINER=1): any trainer may be fought
+// together, as gym 0, which never emits a campaign event.
+var AllowAnyTrainer = false
+
 func New(id, roomID, hostID, guestID string, trainerID uint32, now time.Time) (*Battle, error) {
 	gym, ok := GymForTrainer(trainerID)
-	if !ok {
+	if !ok && !AllowAnyTrainer {
 		return nil, ErrNotAGym
 	}
 	b := &Battle{ID: id, RoomID: roomID, HostID: hostID, GuestID: guestID, TrainerID: trainerID, Gym: gym,
@@ -312,7 +316,7 @@ func (b *Battle) Result(userID string, m *pb.BattleResult, now time.Time) (Effec
 	}
 	b.Outcome = m.GetOutcome()
 	e := b.end(pb.BattleState_BATTLE_STATE_COMPLETED, "")
-	e.Won = b.Outcome == 1
+	e.Won = b.Outcome == 1 && b.Gym > 0
 	return e, nil
 }
 

@@ -379,3 +379,26 @@ func TestResumeReturnsThePartnersInputsFromNextFrame(t *testing.T) {
 		t.Fatalf("checksums %v", sums)
 	}
 }
+
+func TestAllowAnyTrainerGivesGymZeroAndNeverWins(t *testing.T) {
+	AllowAnyTrainer = true
+	t.Cleanup(func() { AllowAnyTrainer = false })
+	b, err := New("b1", "room", host, guest, 0x002, t0)
+	if err != nil || b.Gym != 0 {
+		t.Fatalf("err %v gym %d", err, b.Gym)
+	}
+	must(t)(b.Accept(guest, t0))
+	must(t)(b.Prepare(guest, prepare(1), t0))
+	must(t)(b.Start(host, chunk(0, 1, 3, []byte{1, 2, 3}), t0))
+	play(t, b, false)
+	r := func(outcome, end uint32) *pb.BattleResult {
+		x := result(outcome, end)
+		x.TrainerId = 0x002
+		return x
+	}
+	must(t)(b.Result(host, r(1, 150), t0))
+	e := must(t)(b.Result(guest, r(1, 150), t0))
+	if b.State != pb.BattleState_BATTLE_STATE_COMPLETED || e.Won {
+		t.Fatalf("state %v won %v", b.State, e.Won)
+	}
+}

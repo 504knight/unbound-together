@@ -99,7 +99,10 @@ function fakeNet() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(role: 'host' | 'guest', opts: { partnerOnline?: boolean } = {}) {
+function setup(
+	role: 'host' | 'guest',
+	opts: { partnerOnline?: boolean; anyTrainer?: boolean } = {}
+) {
 	const e = fakeEmu();
 	const n = fakeNet();
 	const backups: string[] = [];
@@ -113,6 +116,7 @@ function setup(role: 'host' | 'guest', opts: { partnerOnline?: boolean } = {}) {
 		partner: () => ({ ...partner, online: opts.partnerOnline ?? true }),
 		now: () => 0,
 		keys: () => held,
+		anyTrainer: opts.anyTrainer,
 		backup: (_b, reason) => {
 			backups.push(reason);
 			return Promise.resolve();
@@ -215,6 +219,19 @@ describe('battle client', () => {
 			expect(t.calls).not.toContain('pause');
 			expect(t.client.ui).toEqual({ kind: 'none' });
 		}
+	});
+
+	it('host flow: with the dev anyTrainer flag any trainer is offered', async () => {
+		const t = setup('host', { anyTrainer: true });
+		gymSetup(t, KELLY);
+		t.client.onDisplayFrame();
+		await flush();
+		expect(t.of('battleRequest')).toEqual([{ trainerId: KELLY }]);
+		expect(t.client.ui).toEqual({
+			kind: 'host-waiting',
+			partner: 'Misty',
+			leader: 'the gym leader'
+		});
 	});
 
 	it('host flow: a declined or rolled-back battle is never offered again', async () => {
