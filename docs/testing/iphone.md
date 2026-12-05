@@ -157,3 +157,26 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 | --------- | ------------------------------------------ | ------------------------------------ |
 | Yours     |                                            |                                      |
 | Partner's |                                            |                                      |
+
+## Co-op gym battle (pending, Phase 4 slice 1)
+
+The owner on one iPhone, the partner on the other, on different networks over Tailscale (`remote-play.md`). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon. Take a `.state` on each phone before each run if you want to repeat it.
+
+1. **Win together.** The host talks to the leader.
+   - Expected: the host's game pauses with "Waiting for {partner}… Fight alone"; the guest sees "{host} wants to fight Mirskle together." with Join and Not now.
+   - The guest taps Join: "Finishing what you're doing…", then "Pick up to N. One healthy Pokémon stays home." The guest picks, then taps Go.
+   - Expected: both phones show the same battle. The banner says "Your turn" on the phone whose Pokémon is choosing and "Waiting for {partner}…" on the other, and "Items come from {host}'s bag" on both. When the guest's Pokémon faints, only the guest sees "Choose who goes in".
+   - Win the battle. Expected: "Won together!" on both; the host gets the badge from its own script; the guest is back where it was, its Pokémon with their new EXP and levels (by the guest's own level cap), and the gym 1 badge arrives through shared progress. A guest Pokémon that reached its evolution level evolves. Save on both; reload both: all of it stays.
+2. **A loss.** Repeat from the `.state`s and lose.
+   - Expected: the host whites out as usual; the guest's picked Pokémon come home fainted, the guest stays where it was, and its Pokémon left home are still healthy. "Lost. Your Pokémon are home." on the guest.
+3. **A disconnect past the grace period.** Start a battle, then turn off the guest phone's Wi-Fi and mobile data.
+   - Expected: the host shows "{partner} disconnected — waiting (N s)…" counting down from about 25. At 0: "The battle was called off. Your game is back to just before it." on the host, which is back just before talking to the leader; the next talk starts a solo battle without asking again. When the guest's network returns: the same message, the guest back where it was. Menu → Backups on the guest lists "Before a co-op battle". No badge on either side.
+4. **A forced mismatch.** Dev build only: open the guest with `?corruptChecksumAt=120`, start a battle.
+   - Expected: both phones stop near frame 120 with the called-off message and are back before the battle; the server's `battles` row says FAILED.
+
+| Check                          | Result |
+| ------------------------------ | ------ |
+| 1. Win together                |        |
+| 2. A loss                      |        |
+| 3. A disconnect past the grace |        |
+| 4. A forced mismatch           |        |

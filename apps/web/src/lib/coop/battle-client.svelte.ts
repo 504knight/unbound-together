@@ -160,6 +160,11 @@ export class BattleClient {
 		});
 	}
 
+	/** No battle in progress or being offered: other features may write to memory. */
+	get idle(): boolean {
+		return this.#mode === 'idle';
+	}
+
 	/** The app hands the frame loop to tickBattle while true. */
 	get running(): boolean {
 		return this.#mode === 'host-setup' || this.#mode === 'battle' || this.#mode === 'host-exit';
