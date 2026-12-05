@@ -264,3 +264,11 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | --- | --- | --- | --- |
 | Late tag conversion window | `tryConvertToTag` up to 80 frames after TRAINER is first set in `gBattleTypeFlags` | k = 0, 5, 30, 80 on `trainer-battle.state`: identical flags (0x40000D), battlers, end frame and clean host party (E12) | **verified** (1 trainer, k ≤ 80) |
 
+
+### Guest Pokémon checks (slice 1 Task 10, 2026-12-05)
+
+| What | Value | Evidence | Status |
+| --- | --- | --- | --- |
+| Highest species ID (`MAX_SPECIES`) | 0x50D | CFRU `include/constants/species.h` at b637a27: `NUM_SPECIES` = `SPECIES_URSHIFU_RAPID_GIGA` (0x50D) + 1. Unbound's own table size isn't read from the ROM | **candidate** |
+| Highest move ID (`MAX_MOVE`) | 0x39A | CFRU `include/constants/moves.h` at b637a27: `LAST_MOVE_INDEX` = `MOVE_G_MAX_RAPID_FLOW_S` (0x39A) | **candidate** |
+| Egg flags | sanity byte +0x13 bit 2; IV word +0x48 bit 30 | CFRU `struct BoxPokemon` (`isEgg:1` after `isBadEgg`, `hasSpecies`) and `PokemonSubstruct3` (`isEgg:1` at bit 30). No egg seen at runtime | **candidate** |
