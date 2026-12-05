@@ -24,10 +24,10 @@ export const VARS_STATUS: LayoutStatus = 'candidate';
 
 export const EXPANDED_FLAGS = 0x0203b174;
 const EXPANDED_FLAGS_START = FLAGS_BYTES * 8; // 0x900: right after the vanilla array
-const EXPANDED_FLAGS_END = 0x1900;
+export const EXPANDED_FLAGS_END = 0x1900;
 export const EXPANDED_VARS = 0x0203b374;
-const EXPANDED_VARS_START = 0x5000;
-const EXPANDED_VARS_END = 0x5200;
+export const EXPANDED_VARS_START = 0x5000;
+export const EXPANDED_VARS_END = 0x5200;
 const EXPANDED_STATUS: LayoutStatus = 'verified';
 
 const isInt = (n: number) => Number.isInteger(n);

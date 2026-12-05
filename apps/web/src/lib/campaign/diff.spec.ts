@@ -29,6 +29,23 @@ describe('diffProgress', () => {
 		});
 	});
 
+	it("also covers CFRU's expanded flags and vars (leader and story flags, var 0x5011)", () => {
+		const before = bus();
+		const after = bus();
+		after.write(0x0203b174 + 0x1b9, Uint8Array.of(1 << 5)); // flag 0x16cd
+		before.write(0x0203b174 + 0x1ff, Uint8Array.of(0x80)); // flag 0x18ff
+		after.write(0x0203b374 + 0x22, Uint8Array.of(21, 0)); // var 0x5011
+		before.write(0x0203b374 + 0x3fe, Uint8Array.of(1, 0)); // var 0x51ff
+		expect(diffProgress(before.read, after.read)).toEqual({
+			flagsSet: [0x16cd],
+			flagsCleared: [0x18ff],
+			vars: [
+				{ id: 0x5011, before: 0, after: 21 },
+				{ id: 0x51ff, before: 1, after: 0 }
+			]
+		});
+	});
+
 	it('is empty for identical saves', () => {
 		const a = bus();
 		expect(diffProgress(a.read, a.read)).toEqual({ flagsSet: [], flagsCleared: [], vars: [] });
