@@ -18,6 +18,8 @@
 - SvelteKit 2 + Svelte 5 + TypeScript (`apps/web`), Vitest.
 - mGBA WASM (`readBytes`, `peekBytes`, `writeBytes`, stepped mode, save states).
 
+**Execution:** native (owner, 2026-12-05): superpowers:executing-plans, then one fresh reviewer on the whole branch.
+
 **Spec:** `docs/superpowers/specs/2026-12-04-phase4-coop-gym-battles-design.md`, read with `docs/adr/0006-coop-battle-memory-writes.md` (including amendment 1) and `docs/research/battle-spike.md` (E1–E11, E9b, E9c).
 
 ## Global Constraints
@@ -27,7 +29,7 @@
 - **Never trust client data.** The server validates every battle message against the battle's state and the sender's role. Each client validates what its partner sends (structs, start-state hash, input contiguity).
 - **Memory writes: ADR 0006 only.**
   - Writes 1–3, 5 and 6–7 as accepted.
-  - Write 4 is amendment 1 (bank 2 routing), which is **proposed**. **Task 9 must not start until the owner has agreed amendment 1.** If they decline it, Task 9 builds write 4 as accepted instead: E9b's `replacementStep` plus the hand-over, faint only.
+  - Write 4 is amendment 1 (bank 2 routing), **accepted by the owner on 2026-12-05**. The guest picks every forced replacement, mid-turn ones included.
   - Nothing else writes emulator memory.
 - **Deciding reads use `readBytes`; cosmetic per-frame reads use `peekBytes`** (ADR 0005).
 - **Host never keeps guest data. Guest never writes host data.**
@@ -706,8 +708,6 @@ git commit -m "feat(coop): turn-aware battle session; lab moved onto it"
 ---
 
 ### Task 9: In-battle memory writes (ADR 0006 writes 1–5)
-
-**Gate:** the owner has agreed ADR 0006 amendment 1. If they haven't, stop and ask. If they declined it, write 4 is E9b's `replacementStep` plus the hand-over, faint only.
 
 **Files:**
 
