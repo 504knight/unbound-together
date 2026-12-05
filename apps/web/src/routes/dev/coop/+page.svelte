@@ -208,6 +208,9 @@
 	let e7: ReturnType<typeof createE7> | undefined;
 	let e7Save: Uint8Array | null = null;
 
+	const convertLate = Number(params.get('convertLate') ?? 0);
+	let firstTrainerFrame = -1;
+
 	async function soloStep(mask: number, frames = 1): Promise<BattleSnapshot> {
 		let s = readBattleSnapshot(read, solo.frame);
 		for (let i = 0; i < frames; i++) {
@@ -219,8 +222,19 @@
 			const party = `${s.partySpecies.join(',')} n${core.readBytes(candidate('gPlayerPartyCount').address, 1)[0]} cb2 ${s.callback2.toString(16)}`;
 			if (party !== solo.lastParty)
 				solo.log.push(`f${solo.frame}: party ${(solo.lastParty = party)}`);
-			if (tryConvertToTag(s, write))
-				solo.log.push(`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)}`);
+			// E12 (?convertLate=k): convert k frames after the first frame with TRAINER set, as the
+			// app's free-running watcher will (it notices a frame or two late, then pauses).
+			if ((s.battleTypeFlags & 0x8) !== 0 && firstTrainerFrame < 0) {
+				firstTrainerFrame = solo.frame;
+				solo.log.push(`f${solo.frame}: TRAINER set`);
+			}
+			const lateOk = firstTrainerFrame >= 0 && solo.frame - firstTrainerFrame >= convertLate;
+			if (lateOk && tryConvertToTag(s, write)) {
+				const opp = core.readBytes(candidate('gTrainerBattleOpponent_A').address, 2);
+				solo.log.push(
+					`f${solo.frame}: converted flags ${s.battleTypeFlags.toString(16)} (TRAINER +${solo.frame - firstTrainerFrame}), opponent 0x${(opp[0] | (opp[1] << 8)).toString(16)}`
+				);
+			}
 			const inLoop = s.callback2 === codeAnchor('BattleMainCB2');
 			// Inject on the first battle-loop frame: after the engine has built and compacted the
 			// party (and backed up slots 3-5), before it loads gBattleMons (trace: ~11 frames later).

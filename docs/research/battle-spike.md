@@ -378,3 +378,21 @@ In the display column, "over 16.7 ms" (903 of 1,799) is vsync jitter around 16.6
 - a new core patch that runs the lockstep frames inside the emulator.
 
 That choice is the owner's.
+
+## E12: late conversion and the trainer ID (slice 1 Task 1, 2026-12-05)
+
+**Why.** The app runs the emulator free, not stepped. Its host notices a trainer battle by peeking `gBattleTypeFlags` once per display frame, so it converts a frame or more after TRAINER is first set. E1 always converted on that first frame.
+
+**How.** Lab `?role=solo-tag&walk=down&handover=0x089FB8ED&guestN=3&weak=1,3&convertLate=k` on `trainer-battle.state` (Picnicker Kelly). `convertLate=k` skips `tryConvertToTag` until k frames after the first TRAINER frame. Each run was played to the end with A presses, then stepped until `callback2` was back on `CB2_Overworld`.
+
+| k | TRAINER set | Converted | Opponent read | Mid-battle | Outcome | After the battle |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | f181 | f181 | 0x2 | flags 0x40000D, 4 battlers, guest species 346 in bank 2 | 1 (win), f2479 | overworld, party count 2, slots 2–5 empty |
+| 5 | f181 | f186 | 0x2 | same | 1, f2479 | same |
+| 30 | f181 | f211 | 0x2 | same | 1, f2479 | same |
+| 80 | f181 | f261 | 0x2 | same | 1, f2479 | same |
+
+**Result.** Converting up to 80 frames late behaves exactly like converting on the first frame: same flags, same battlers, same end frame, host party clean. The battle loop starts at f319 in every run, so the window is at least 80 frames (1.3 s) for this trainer. No failing k was found; values past 80 weren't tried, since the engine builds the party around f285 and the app only needs a few frames. Slice 1's host detection (Task 12) may convert within 80 frames of TRAINER.
+
+**Trainer ID.** `gTrainerBattleOpponent_A` read 0x2 at conversion in every run, which is `gTrainers` entry 2, "Kelly" (already verified; see `gym-leaders.md`). A gym leader's ID at runtime still needs `gym1-before.state`.
+

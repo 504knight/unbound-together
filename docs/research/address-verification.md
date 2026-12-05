@@ -162,7 +162,7 @@ Static: the owner's ROM, read by a local script (the ROM did not leave the machi
 
 | What                              | Address / value                            | Runtime evidence                                                 | Static evidence                                                                                                                                    | Status                                    |
 | --------------------------------- | ------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `gTrainerBattleOpponent_A`        | 0x20386AE (u16)                            | 2 in the Picnicker Kelly battle; 0 in `gTrainerBattleOpponent_B` | CFRU `include/new/ram_locs_battle.h`; 83 aligned literal refs                                                                                      | **verified**                              |
+| `gTrainerBattleOpponent_A`        | 0x20386AE (u16)                            | 2 in the Picnicker Kelly battle; 0 in `gTrainerBattleOpponent_B`. Already 2 when TRAINER is first set, and unchanged up to 80 frames later (E12) | CFRU `include/new/ram_locs_battle.h`; 83 aligned literal refs                                                                                      | **verified**                              |
 | `gTrainers`                       | 0x0823EAC8, 40-byte entries (ROM)          | Entry 2 (the runtime opponent above) is named "Kelly"            | 23 aligned literal refs; the vanilla FireRed address (commented out in BPRE.ld)                                                                    | **verified** (name, class, party size)    |
 | `gSpecialVar_0x8000`              | 0x20370B8                                  | –                                                                | Literal read by the leader routine 0x09ECA98C to pick the gym; 153 refs                                                                            | static only                               |
 | `gSpecialVar_LastResult` (0x800D) | 0x20370D0                                  | –                                                                | The leader routine stores the trainer ID here; `trainerbattle 3 0x800D` follows; 442 refs                                                          | static only                               |
@@ -256,3 +256,10 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | CFRU defaults: vars 0x5011 / 0x5012 | CFRU `src/config.h` only. In Unbound 0x5011 is the story var (see `gExpandedVars`), so the default doesn't hold | **wrong for Unbound**; the real source is unknown |
 | `SaveBlock1.rivalName`                   | `gSaveBlock1Ptr` (0x3005008) + 0x3A4C                         | Holds "B", the name printed as "Rival B" for the partner | **verified**                            |
 | `gTrainers[].trainerName`                | +4, 12 bytes                                                  | Trainer 0x12's name decodes and has class 0x52           | **verified** (ROM)                      |
+
+## E12 additions (2026-12-05)
+
+| What | Value | Runtime evidence | Status |
+| --- | --- | --- | --- |
+| Late tag conversion window | `tryConvertToTag` up to 80 frames after TRAINER is first set in `gBattleTypeFlags` | k = 0, 5, 30, 80 on `trainer-battle.state`: identical flags (0x40000D), battlers, end frame and clean host party (E12) | **verified** (1 trainer, k ≤ 80) |
+
