@@ -160,3 +160,72 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 - the move-learn prompt;
 - `couldHaveEvolved` (spike 2);
 - the Lucky Egg item ID 0xC5, which comes from CFRU's constants and isn't checked in Unbound.
+
+## E8: evolution after a co-op battle — **a trigger works, with memory writes only** (Phase 4 spike 2, 2026-12-05)
+
+### The host hazard (plan step 1)
+
+`gLeveledUpInBattle` (0x3004FD4) has one bit per party slot. After a win, the host's game evolves every set slot that can evolve. The guest's Pokémon sit in slots 3–5 during the battle, and the host's own Pokémon come back to those slots at the end. So a guest level-up could evolve the host's Pokémon.
+
+`host-six-trainer.state` doesn't exist yet. Instead the lab (`?e8host=1`) planted a copy of the host's Gible in slot 3, with its level byte set to 30 (Gabite comes at 24). It used the E7 guest primed to level up, and `?e8easy=1`, which drops the enemies to 1 HP so the battle is won.
+
+| Frame        | What happened                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| battle start | The engine backed up the planted Gible from slot 3; the guest went into slot 3                     |
+| 2311         | The guest Snorunt levelled up: bit 3 set (`1000`)                                                  |
+| 2775, 3035   | The host's Snorunts levelled up through Exp. Share: bits 1 and 2 (`1110`)                          |
+| 11474        | Outcome won. The engine restored the host's slot 3 **and dropped bit 3 on the same frame** (`110`) |
+| 11513        | `TryEvolvePokemon` cleared bits 1–2. Neither Snorunt can evolve at 10, so there was no scene       |
+| 11528        | Back on the field. The planted Gible in slot 3 is still Gible (496)                                |
+
+**Result:** in this battle Unbound already drops the partner slots' bits when it restores the host's party, so the host's slot-3 Pokémon didn't evolve.
+
+The production host should still clear bits 3–5 once the outcome is set:
+
+- It costs one write and changes nothing when the bits are already clear.
+- This run covers one restore path only. CFRU has a second one, for `special 0x2F` battles, which remaps the bits.
+- The lab has it as `?e8clear=1` (`clearGuestLevelUps`). It wasn't needed in this run.
+
+### The guest trigger (plan steps 2–3)
+
+**Candidates read from the source and the ROM:**
+
+1. **The battle's own path:** `FreeResetData_ReturnToOvOrDoEvolutions` → `TryEvolvePokemon` → `EvolutionScene`.
+   - It needs `gBattleMainFunc` and the battle callbacks, in a game that isn't in a battle any more. The guest's game is back in the field from its stash when the write-back happens.
+   - **Not tried:** it would run battle code on freed battle memory.
+2. **`BeginEvolutionScene`'s own setup, as memory writes.** It's what Rare Candy and evolution stones use. The ROM at 0x080CDDA8 shows it only:
+   - creates `Task_BeginEvolutionScene` (0x080CDD29), priority 0, with data[2] = target species, data[3] = can cancel, data[10] = party slot;
+   - sets callback2 to `CB2_BeginEvolutionScene` (0x080CDD19).
+
+   The caller sets `gCB2_AfterEvolution` (0x300537C). **Tried, works.**
+
+**The writes for candidate 2:**
+
+- `apps/web/src/routes/dev/coop/e8.ts`, `triggerEvolution`;
+- the task insert is `lib/coop/task-list.ts` (`insertTask`, CreateTask's list insert), with tests.
+
+| What                   | Address               | Value                                                            |
+| ---------------------- | --------------------- | ---------------------------------------------------------------- |
+| A new task in `gTasks` | 0x3005090 + id × 0x28 | func 0x080CDD29, active, linked like `CreateTask`, data as above |
+| `gCB2_AfterEvolution`  | 0x300537C             | `CB2_ReturnToField` 0x080567DD                                   |
+| `gMain.callback2`      | 0x30030F4             | `CB2_BeginEvolutionScene` 0x080CDD19                             |
+
+The target species comes from Unbound's evolution table, 0x099F3A7A (16 entries × 8 bytes per species; the first `EVO_LEVEL` entry).
+
+**Runs** (`/dev/coop?role=evo`): `overworld.state`, standing in the field, as a stand-in for the guest's game after write-back. Slot 0 is Gible Lv12, triggered to Gabite.
+
+| Check           | Result                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| The scene plays | **Pass.** callback2 ran `CB2_BeginEvolutionScene` → `CB2_EvolutionSceneUpdate` (0x080CE711), and the screen showed "What? Gible is evolving!" |
+| It finishes     | **Pass.** With A presses: `CB2_ReturnToField` → `CB2_ReturnToFieldLocal` → `CB2_Overworld` at frame 1657. Slot 0 is Gabite (497).             |
+| B cancels       | **Pass.** With B pressed during the scene, it returned to the field at frame 626 and slot 0 stayed Gible (496).                               |
+| Walk            | **Pass.** The player's coordinates (`gObjectEvents[gPlayerAvatar.objectEventId]`) moved 16 → 14 → 16 with Left then Right.                    |
+| Save            | **Pass.** Start → Save Game → Yes: one battery write, then back on the field.                                                                 |
+| Reload          | **Pass.** The battery save was re-imported and the core restarted. Continue opened Route 1 with Gabite in slot 0.                             |
+
+**Not covered:**
+
+- Evolutions that aren't plain level-ups: friendship, time of day, held item, move or map. `levelEvolution` only reads `EVO_LEVEL`. Production needs a port of `GetEvolutionTargetSpecies` (ROM 0x08042EC4 region, CFRU `src/evolution.c`) for the guest's Pokémon, run on the guest's side.
+- A move learned on evolution, and Shedinja. Both happen inside the scene in the guest's own game, but neither was seen.
+- Which slots to evolve. The guest knows from its own level-ups (E7 sees each one); the host's bit 3 is gone by the end, so it can't be read from the host.
+- Lab side effect: the save test stored the lab's battery save in this browser's storage for `localhost:5173` under `unbound.gba`. Files on disk weren't touched.

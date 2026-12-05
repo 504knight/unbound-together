@@ -16,9 +16,18 @@
 		readBattleSnapshot,
 		type BattleSnapshot
 	} from '#lib/game/battle-state.ts';
-	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { BATTLE_MON_SIZE, candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
 	import { createE7, primeLevelUp, readGuestRules } from './e7.ts';
+	import {
+		callback2,
+		clearGuestLevelUps,
+		levelEvolution,
+		LEVELED_UP_IN_BATTLE,
+		plantEvolvableHostMon,
+		speciesAt,
+		triggerEvolution
+	} from './e8.ts';
 	import {
 		armTagConversion,
 		checkGuestFighting,
@@ -203,10 +212,70 @@
 				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
 			}
 			if (e7 && solo.loopFrame >= 0 && !session) e7.step(solo.frame);
+			if (solo.loopFrame >= 0) e8Watch(write);
 			s = readBattleSnapshot(read, solo.frame);
 		}
 		core.setKeys(0);
 		return s;
+	}
+
+	/** E8: ?e8host=1 plants an evolvable host Pokémon in slot 3; ?e8clear=1 clears bits 3-5. */
+	let e8Cb2 = 0;
+	let e8Bits = -1;
+	function e8Watch(write: (a: number, d: Uint8Array) => void) {
+		const outcome = read(candidate('gBattleOutcome').address, 1)[0];
+		const bits = read(LEVELED_UP_IN_BATTLE, 1)[0];
+		if (bits !== e8Bits)
+			solo.log.push(`f${solo.frame}: gLeveledUpInBattle ${(e8Bits = bits).toString(2)}`);
+		if (outcome && params.get('e8clear') === '1' && bits & 0x38) {
+			clearGuestLevelUps(read, write);
+			solo.log.push(`f${solo.frame}: cleared bits 3-5`);
+		}
+		if (params.get('e8easy') === '1' && !outcome) {
+			// Lab only: the enemies (banks 1 and 3) drop to 1 HP, so the battle is won quickly.
+			for (const bank of [1, 3]) {
+				const at = candidate('gBattleMons').address + bank * BATTLE_MON_SIZE;
+				const b = read(at, BATTLE_MON_SIZE);
+				const hp = b[0x28] | (b[0x29] << 8);
+				if (b[0] | b[1] && hp > 1) write(at + 0x28, Uint8Array.of(1, 0));
+			}
+		}
+		const cb2 = callback2(read);
+		if (cb2 !== e8Cb2) solo.log.push(`f${solo.frame}: callback2 ${(e8Cb2 = cb2).toString(16)}`);
+	}
+
+	// ---- E8: the guest's own game after write-back (?role=evo) ----
+	const evo = $state({ frame: 0, log: [] as string[], cb2: 0 });
+	async function evoStep(mask: number, frames = 1) {
+		for (let i = 0; i < frames; i++) {
+			core.setKeys(mask);
+			await core.stepFrames(1);
+			evo.frame++;
+			const cb2 = callback2(read);
+			if (cb2 !== evo.cb2) evo.log.push(`f${evo.frame}: callback2 ${(evo.cb2 = cb2).toString(16)}`);
+		}
+		core.setKeys(0);
+	}
+	async function runEvo() {
+		try {
+			await bootStepped();
+			await loadState(await fixture(params.get('state') ?? 'overworld.state'));
+			const slot = Number(params.get('slot') ?? 0);
+			await evoStep(0, 30);
+			const species = speciesAt(read, slot);
+			const target = levelEvolution(read, species)?.target;
+			if (!target) throw new Error(`Species ${species} has no level-up evolution`);
+			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
+			const task = triggerEvolution(read, write, slot, target, true);
+			evo.log.push(`f${evo.frame}: slot ${slot} species ${species} -> ${target}, task ${task}`);
+			Object.assign(globalThis, {
+				__utEvoStep: evoStep,
+				__utEvo: () => ({ ...evo, species: speciesAt(read, slot) })
+			});
+			status = `Evolution triggered for slot ${slot}`;
+		} catch (e) {
+			status = `E8 stopped: ${e instanceof Error ? e.message : String(e)}`;
+		}
 	}
 
 	function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
@@ -226,6 +295,10 @@
 			solo.guestLead = lead[0x20] | (lead[0x21] << 8);
 			await loadState(await fixture('host-trainer.state'));
 			armTagConversion((a, d) => core.writeBytes(a, d));
+			if (params.get('e8host') === '1') {
+				const t = plantEvolvableHostMon(read, (a, d) => core.writeBytes(a, d));
+				solo.log.push(`E8: host slot 3 planted, evolves to ${t}`);
+			}
 			e7Save = core.exportSave();
 			Object.assign(globalThis, {
 				__utE7: () => ({
@@ -625,6 +698,9 @@
 				)} ms
 			</p>
 			{#if result}<pre>{result}</pre>{/if}
+		{/if}
+		{#if role === 'evo'}
+			<div class="row"><button onclick={runEvo}>Run E8 trigger</button></div>
 		{/if}
 		{#if role === 'solo-tag'}
 			<div class="row"><button onclick={runSoloTag}>Run solo tag</button></div>
