@@ -249,7 +249,33 @@ None of this task's fixtures exist yet (`host-six-trainer.state`, `guest-three`,
 - **(b) The guest picks from their own screen.** The co-op layer writes the chosen slot as bank 2's answer. More memory writes, not yet tried.
 - **(c) Patch the party menu's ownership check.** That's a ROM change, so it needs an ADR.
 
-Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Pokémon.
+Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Pokémon. **The owner chose (b) on 2026-12-05: see E9b.**
+
+## E9b: the guest picks its replacement (2026-12-05)
+
+**How:** CFRU's partner controller already takes a pre-chosen replacement. `PlayerPartnerHandleChoosePokemon` (`src/multi.c`) uses `gBattleStruct->switchoutIndex[side]` when it isn't `PARTY_SIZE` (6), then resets it to 6. The client does three things each frame (`lib/coop/replacement.ts`, lab glue `routes/dev/coop/e9b.ts`, `?pick=4,5`):
+
+1. **Gives bank 2 back to the partner controller** once its Pokémon has fainted and the guest has another one able to fight (`bank2Owner`, `returnBank2ToPartner`). It waits until bank 2 is idle, like the hand-over. It has to be in place before the engine asks, because the request is handled in the frame it is sent.
+2. **Writes the guest's pick** to `switchoutIndex[0]` (`replacementStep`). The engine clears `switchoutIndex` at every turn's end (`end_turn.c`), and that clear came between the faint and the request in every run. So the pick is written again whenever it reads 6, until bank 2's command buffer shows `CONTROLLER_CHOOSEPOKEMON` (0x16).
+3. **Hands bank 2 back to the human** once the new Pokémon is in, through the usual `giveBank2ToHuman`.
+
+`pickByte` refuses any slot that isn't the guest's own (3–5), present, healthy and not already in.
+
+**Runs** (`trainer-battle.state`, Kelly; 3 cloned guest Snorunt; bank 2 held at 1 HP with `?weak=2`):
+
+| Run | Setup | Result |
+| --- | --- | --- |
+| 1 | solo, `pick=5` | Slot 3 → 5. Inconclusive on its own: the AI also picks 5 (E9 2c). |
+| 2 | solo, `pick=4` | **Slot 3 → 4**, against the AI's 5, so the guest's pick was used. `monToSwitchIntoId[2]` = 4, and `switchoutIndex` was back to 6,6 afterwards. The pick was written at the faint, wiped by the end-of-turn clear, and written again. The next turn, bank 2 was back on the player controller ("What will Snorunt do?"). |
+| 3 | solo, `pick=4,5`, two faints | 3 → 4, then 4 → 5. Won (outcome 1). Slots 3–5 held all three guest Pokémon (HP 0, 0, 31). |
+| 4 | **two windows**, `pick=4,5`, `heal=0` (host's lead kept at full HP) | 3 → 4 → 5 in lockstep. 4,507 frames, 76 checkpoints matched including the end hash, 0 desyncs, worst wait 0 ms. Won. The host's party held no guest Pokémon, with slots 3–5 unchanged. The guest wrote back all three, read back correctly. |
+
+**Not covered:**
+
+- **Mid-turn switch requests for bank 2:** U-turn, Volt Switch, Baton Pass, Parting Shot, Eject Button, Red Card. They ask bank 2 for a Pokémon while it isn't fainted, so step 1 doesn't fire, and the player controller's menu would refuse the guest's Pokémon as in 2c. Untested. The same mechanism should work if the client gives bank 2 to the partner as soon as such a request is coming.
+- The voluntary switch from bank 2's action menu was seen working in E9 (3 → 4) but not rechecked here.
+- When the guest picks, the lab takes the pick from the URL. In the product the guest chooses on its own screen, and the pick has to reach both phones before the engine asks (ADR 0006).
+- `switchoutIndex` and `monToSwitchIntoId` are read from CFRU's struct layout, and these runs bear them out. A stale `CONTROLLER_CHOOSEPOKEMON` left in bank 2's buffer at the moment of a faint would make the pick count as already used, and the AI would pick. Not seen.
 
 ## E10: the guest's name and back sprite (Phase 4 spike 5, 2026-12-05)
 

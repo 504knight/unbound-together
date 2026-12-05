@@ -228,6 +228,15 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | `gBattleMons[].hp`                        | +0x28                | Writing 1 dropped the battler to 1 HP and it fainted on the next hit                                      | **verified**                    |
 | Party `hp`                                | +0x56                | Writing 0 before the battle made the bench count as fainted                                               | **verified**                    |
 
+### E9b additions (2026-12-05)
+
+| What | Address | Evidence | Status |
+| --- | --- | --- | --- |
+| `gBattleStruct->switchoutIndex[2]` | `gBattleStruct` + 0x92 | CFRU `include/battle.h` layout, counted from the verified `expGetterBank` (+0x8F). Runtime: 6,6 (`PARTY_SIZE`) in battle; a 4 written there made the partner controller send in slot 4 instead of the AI's 5; reset to 6 after use | **verified** |
+| `gBattleStruct->monToSwitchIntoId[bank]` | `gBattleStruct` + 0x5C + bank | Read 4 then 5 for bank 2 after each replacement, matching `gBattlerPartyIndexes[2]` | **verified** |
+| `CONTROLLER_CHOOSEPOKEMON` | command byte 0x16 in `gBattleBufferA[bank]` | Bank 0's byte was 0x16 while the host's replacement menu was open; bank 2's turned 0x16 the frame the partner controller took the pick | **verified** |
+| `gBattleMons[].maxHP` | +0x2C | CFRU `include/pokemon.h`; the lab's `heal=0` kept bank 0 at its full 36 HP through a 4,507-frame battle | **verified** (lab use only) |
+
 ### E10 additions (2026-12-05)
 
 | What                                     | Address                                                       | Evidence                                                 | Status                                  |
