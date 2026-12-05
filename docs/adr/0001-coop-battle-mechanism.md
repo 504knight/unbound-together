@@ -63,8 +63,8 @@ Co-op NPC trainer battles run as Unbound's own tag battle, on the host's emulato
 
 The Phase 4 spikes (E7–E11 in `docs/research/battle-spike.md`) answer several of the inherited questions above, each with memory writes only:
 
-- **Guest EXP:** answered without a ROM patch (E7). The client keeps the engine's own EXP loop going into slots 3–5 and gives each guest slot the guest's own amount. Granting EXP at write-back wasn't needed. The ROM-patch fallback stays unused.
-- **Partner identity:** the name can be shown by rewriting it in the battle text, without writing `VAR_PARTNER`. The back sprite still follows the host's save (E10).
+- **Guest EXP:** answered without a ROM patch, on 1 battle (E7). The client keeps the engine's own EXP loop going into slots 3–5 and gives each guest slot the guest's own amount. Granting EXP at write-back wasn't needed. The ROM-patch fallback stays unused.
+- **Partner identity:** the name can be shown by rewriting it in the battle text, with no save write (E10, 1 battle). CFRU's `VAR_PARTNER` (0x5011) turned out to be Unbound's story var, so where Unbound keeps the partner is still unknown. The back sprite still follows the host's save.
 - **Test before shipping:**
   - A host with 6 Pokémon and a guest with 3 pass on lab stand-ins (E9).
   - Faint replacement on bank 2 softlocks when bank 2 is on the player controller. Unbound's partner AI handles it. Who should pick is a Phase 4 product decision.

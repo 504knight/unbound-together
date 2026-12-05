@@ -119,7 +119,14 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
   - Write-back went through: HP 31 → 28, EXP unchanged at 1000.
   - The host's party was clean afterwards.
 
-## E7: guest EXP by the guest's rules — **pass, memory writes only** (Phase 4 spike 1, 2026-12-05)
+## E7: guest EXP by the guest's rules — **pass on 1 battle, memory writes only** (Phase 4 spike 1, 2026-12-05)
+
+**What this covers (added after review):**
+
+- Seen on 1 battle: Kelly, 1 guest Pokémon in slot 3, the host's 2-Pokémon party.
+- **The guest's rules were the host's own.** With no `guest.state`, the guest Pokémon came from `trainer-battle.state`'s enemy party, and `readGuestRules` read the flags, vars and party of that same state (cap 20, Exp. Share on, game not cleared). Only the trade bonus differed. A guest with a different cap, Exp. Share setting or game-clear flag is untested.
+- **The Exp. Share pass is the host's.** The engine runs pass 1 only if the *host's* flag 0x9F2 is on. With the host's off and the guest's on, the guest's benched Pokémon would get nothing. With the host's on and the guest's off, the lab writes 0 and the message reads "gained 0 Exp. Points", where the guest's own game would show none. Neither was run. This needs an owner decision (force or suppress pass 1 for slots 3–5, or accept the difference).
+- **Fresh amounts are spotted by `prevTracker`.** That was seen for slot 3 only. For slots 4–5, or after a level-up, the loop's states may pass within one frame, and the engine's amount (trade bonus included) would go through unreplaced. Rerun with `guestN=3`.
 
 **Setup:**
 
@@ -142,7 +149,7 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 | Check                                         | Result                                                                                                                                                                                                                                                                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | (a) The guest gets the guest's amount         | **Pass.** The engine computed 121 and 114, with the trade bonus (1.5×) because the OT isn't the host. The lab wrote 81 and 76, the formula without it. The guest's EXP rose by exactly those amounts, in both solo runs and the two-window run.                                                                                       |
-| (b) The host's slots are untouched            | **Pass, by the formula.** The host's Snorunt Lv9 got 86 per enemy in the solo run, exactly the formula with the host's rules. In the two-window run, the battle's Exp. Share pass also ran for the host as usual. A same-input rerun without E7 isn't possible: the guest's extra messages shift every later frame.                   |
+| (b) The host's slots are untouched            | **Partly checked.** The host's Snorunt Lv9 got 86 per enemy in the solo run, exactly the formula with the host's rules. The host's Exp. Share gains in the two-window run weren't compared. A rerun without E7 that compares the ordered EXP changes of slots 0–2 (not frame numbers) is still to do.                   |
 | (c) Level-up and move prompts go to the guest | **Level-up: pass.** "Snorunt grew to Lv. 11" and the stats box run on bank 2's controller (`gBattleExecBuffer` = 0b100), so the turn-aware routing gives them to the guest's keys. `gLeveledUpInBattle` bit 3 was set (see spike 2). **Move-learn prompt: not seen.** Snorunt learns nothing at 11; this needs `guest-levelup.state`. |
 | Message text                                  | Without the fix it shows "gained 121 Exp. P" while 81 is given. With the three rewrites it shows "Snorunt gained 81 Exp. Points!".                                                                                                                                                                                                    |
 | (d) No battery save                           | **Pass.** `exportSave()` was byte-identical before and after the solo run.                                                                                                                                                                                                                                                            |
@@ -246,26 +253,26 @@ Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Poké
 
 ## E10: the guest's name and back sprite (Phase 4 spike 5, 2026-12-05)
 
-**Where the partner's identity comes from** (CFRU source, then runtime):
+**Where the partner's identity comes from: not known for Unbound.**
 
-- **No RAM copy is made at battle start.** The text code (`B_TXT_PARTNER_NAME`, `battle_strings.c:879`) reads `VAR_PARTNER` (0x5011) each time a message is built. The back sprite (`LoadPartnerBackspriteIndex`, `multi.c:619`) reads `VAR_PARTNER_BACKSPRITE` (0x5012).
-- Both vars sit in Unbound's expanded var block, 0x0203B374, which is saved. So writing them breaks the rule.
-- On the host's save, `VAR_PARTNER` = 0x12 and `VAR_PARTNER_BACKSPRITE` = 1, left from an earlier story battle.
-- Unbound prints this partner as "Rival B", where "B" is the host's **rival name** (SaveBlock1 + 0x3A4C). Trainer 0x12's own name isn't used.
+- In CFRU's source, the text code (`B_TXT_PARTNER_NAME`, `battle_strings.c:879`) reads `VAR_PARTNER` each time a message is built. The back sprite (`LoadPartnerBackspriteIndex`, `multi.c:619`) reads `VAR_PARTNER_BACKSPRITE`. CFRU's defaults for these are vars 0x5011 and 0x5012.
+- **In Unbound, 0x5011 is the story var, not the partner** (`gExpandedVars` in `address-verification.md`: 18 on `host-trainer`). E10 first read it as the partner var. The value 0x12 it found is the story value, and that's why trainer 0x12's name never appeared.
+- What the game printed was "Rival B", where "B" is the host's **rival name** (SaveBlock1 + 0x3A4C). Seen on 1 battle (Kelly, `trainer-battle.state`).
+- Where Unbound keeps its partner's trainer and back sprite is still to be found, in the ROM's version of those two functions. Unbound's expanded vars are saved, so if it is a var, writing it is ruled out.
 
 **Name: works with RAM writes only** (`?e10=<name>`, `routes/dev/coop/e10.ts`):
 
 - Each frame, the partner's name is rewritten as a whole word inside `gDisplayedStringBattle`, after the game expands a message and before it's drawn. This is E7's technique.
-- Names looked for: the trainer name and the rival name.
+- Name looked for: the host's rival name (the lab first also looked for `gTrainers[var 0x5011]`'s name, wrongly; see above).
 - The send-out line showed **"Rival Mika sent out Snorunt!"**.
 - The intro ("You are challenged by Picnicker Kelly!") and the end-of-battle texts don't name the partner.
 - "Withdrew" lines go through the same buffer (E9 showed "Rival B withdrew Snorunt!") but weren't rechecked here.
 - The class word "Rival" stays. It could be dropped the same way.
 - **The host's vars 0x5000–0x51FF were byte-identical before and after the battle:** nothing was written there.
 
-**Back sprite: no safe way found.**
+**Back sprite: no way found yet.**
 
-- The partner's back pic is chosen from `VAR_PARTNER_BACKSPRITE` when the sprite loads, so the guest sees the host's rival sprite.
+- The partner's back pic is chosen when the sprite loads, from a source not yet found in Unbound (see above), so the guest sees the host's rival sprite. Once the source is known, a RAM-only way may exist; recheck then.
 - Not tried: writing another back pic's decompressed tiles and palette into the partner sprite's VRAM after it loads. That's RAM, not the save, but it needs the pic table and an LZ77 decoder.
 - Per the plan, slice 1 ships with the host's save's partner sprite and the guest's name patched in the text.
 

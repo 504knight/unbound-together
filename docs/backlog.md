@@ -53,10 +53,14 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Guest move-learn prompt.** A guest Pokémon learning a move on level-up wasn't seen (E7). Check which bank's controller asks.
 - [ ] **Evolution reader.** Port `GetEvolutionTargetSpecies` for methods other than level (friendship, items, time, moves, maps). It feeds both E8's target and E7's "could have evolved" bonus. The table is at ROM 0x099F3A7A.
 - [ ] **Lucky Egg item ID** (0xC5 from CFRU) is unverified for Unbound.
-- [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidate: write another back pic's tiles and palette into the partner sprite's VRAM after it loads.
+- [ ] **Find Unbound's partner source.** CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var, so where Unbound keeps the partner's trainer and back sprite is unknown. Read the ROM's versions of `B_TXT_PARTNER_NAME` handling and `LoadPartnerBackspriteIndex`, then recheck E10's name source.
+- [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidates: whatever the partner source turns out to be, if it isn't saved; or writing another back pic's tiles and palette into the partner sprite's VRAM after it loads.
+- [ ] **E7 with a real guest.** Rerun with a guest whose cap, Exp. Share setting and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
+- [ ] **Exp. Share pass for the guest (owner decision).** The engine runs it only when the host's Exp. Share is on. Choose: force or suppress it for slots 3–5, or accept the difference.
+- [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
 - [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
 - [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
-- [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` (E8). Clear it if the main app on that origin should start fresh.
+- [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` under the app's ROM name (E8). Check the app's backups on that origin, and clear the save if the app should start fresh. The co-op lab and the bench now use their own ROM name (`lab.gba`), so this can't happen again.
 
 ## Open questions
 

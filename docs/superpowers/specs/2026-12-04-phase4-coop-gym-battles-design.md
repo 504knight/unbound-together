@@ -226,36 +226,40 @@ New messages in `packages/protocol/proto/unbound/v1/battle.proto`, all reliable 
 
 ## Spike results (2026-12-05)
 
-The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **All six spikes found a memory-only answer, or are waiting on the owner. None needs a ROM patch.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
+The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **No spike so far needs a ROM patch, but most answers were seen once, on lab stand-ins. Each item says what it was seen on.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
 
-1. **Guest EXP: works (E7).**
+1. **Guest EXP: works on 1 battle (E7: Kelly, 1 guest Pokémon in slot 3, guest rules identical to the host's).**
    - Each frame, the client keeps CFRU's EXP loop running past slot 2 and replaces the amount for each guest slot with `guestExpGain`, the guest's own rules: no trade bonus, the guest's cap, Exp. Share and game-clear bonuses. It also rewrites the number in the "gained N Exp. Points" message.
-   - Host gains are unchanged, by the formula. There's no battery write.
+   - Only the trade bonus was really tested: the stand-in guest's cap, Exp. Share and game-clear flag were the host's.
+   - **The Exp. Share pass runs only if the host's Exp. Share is on.** A guest whose setting differs gets nothing, or a "gained 0" message. **Owner decision:** force or suppress that pass for the guest's slots (more memory writes), or accept the difference.
+   - Spotting each award relies on the loop's state changing between frames; seen for slot 3 only. Slots 4–5 need a rerun with 3 guest Pokémon.
+   - Host gains: one host Pokémon's matched the formula; a with/without comparison is still to do. There's no battery write.
    - A two-window run had 0 desyncs, and the guest's Pokémon levelled up.
    - **Open:**
      - the move-learn prompt (needs `guest-levelup.state`);
      - the "could have evolved" bonus (the evolution reader from spike 2);
      - the Lucky Egg item ID.
-2. **Guest evolution: works (E8).**
+2. **Guest evolution: works on 1 species (E8: Gible → Gabite, forced from `overworld.state`).**
    - In the guest's own game after write-back, the client adds the evolution scene's start task (`Task_BeginEvolutionScene`), sets the after-scene callback to `CB2_ReturnToField`, and switches callback2.
    - The scene, cancelling with B, walking, saving and reloading all pass.
    - **Open:** a port of `GetEvolutionTargetSpecies` for evolution methods other than level (friendship, items, time). No fallback such as "evolve at the next level-up" is needed.
-3. **Gym leader table: done** (`lib/campaign/gym-leaders.ts`). Each leader has 4 trainer IDs, picked by difficulty (var 0x50DF). Gym 1's runtime check waits for `gym1-before.state`.
+3. **Gym leader table: done, from the ROM only** (`lib/campaign/gym-leaders.ts`). Each leader has 4 trainer IDs, picked by difficulty (var 0x50DF). All 8 are static-only so far. Gym 1's runtime check waits for `gym1-before.state`.
 4. **Party edge cases: E9, on lab stand-ins** because the fixtures don't exist yet.
-   - Passes:
-     - a 6-Pokémon host (order and bytes kept);
+   - Passes, once each:
+     - a 6-Pokémon host (made of copies, so the order check is weak);
      - a 3-Pokémon guest's write-back;
-     - a loss (outcome 2, normal whiteout, fainted guest Pokémon written back);
+     - a loss with a 2-Pokémon host (outcome 2, normal whiteout, fainted guest Pokémon written back);
      - gym 1 can be a two-on-two (ROM).
    - **Owner decision: who picks the guest's replacement** when its active Pokémon faints. On the player controller the party menu refuses the guest's own Pokémon, which is a softlock.
      - (a) Unbound's partner AI picks. Works today.
      - (b) The guest picks, and the client writes the answer. Untried.
      - (c) A ROM patch.
-5. **Guest identity: the name works, the back sprite doesn't (E10).**
-   - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards.
-   - The back sprite has no RAM-only way yet. Slice 1 shows the host's save's partner sprite, as planned, and the fix is backlogged.
+5. **Guest identity: the name works on 1 battle, the back sprite doesn't (E10).**
+   - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards. Solo run only, not two-window.
+   - Where Unbound keeps its partner's identity is unknown: CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var. The name was found by matching the host's rival name, which is what was printed.
+   - The back sprite has no RAM-only way yet; recheck once the partner's source is found. Slice 1 shows the host's save's partner sprite, as planned, and the fix is backlogged.
 6. **Phone speed: desktop done, phones pending (E11).**
-   - Mac Chrome: per step p95 7.0 ms.
+   - Mac Chrome: per step p95 6.8–7.0 ms (two runs).
    - The 24 fps didn't come back in three scripted two-window runs.
    - **Owner:** run `/dev/bench` on both iPhones. If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
 

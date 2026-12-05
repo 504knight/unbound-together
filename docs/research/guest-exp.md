@@ -63,14 +63,14 @@ Read by running the ROM routine in a small Thumb interpreter, with every flag, v
 
 - **Flag 0x16E0 clear:** the cap is 100 (none).
 - **Var 0x5010:** the cap stops at 40 after 4 badges (37 at 0x50DF = 1), and goes no higher, whatever the badges, until var 0x5010 ≠ 0. The table's 4-badge column already includes that step (45 and 43).
-- **Var 0x50DF = 3, unless flag 0x16E4 is set:** the cap is raised to the highest level in the party, counting slots 0–5. It counts only slots 0–2 in a tag battle (`BATTLE_TYPE_INGAME_PARTNER`) or when flag 0x170B is set.
+- **Var 0x50DF ≥ 3, unless flag 0x16E4 is set:** the cap is raised to the highest level in the party, counting slots 0–5. In a tag battle (`BATTLE_TYPE_INGAME_PARTNER`) it counts only slots 0–2. When flag 0x170B is set it counts only the first `party size − 3` slots: none for 3 or fewer Pokémon, slots 0–2 for 6. (Rechecked 2026-12-05 with the interpreter, difficulties 0–7 and party sizes 0–6; the first write-up said "= 3" and "slots 0–2".)
 
 ## Which reads would use the host's identity
 
 If CFRU's loop simply continued into slots 3–5 inside the host's game, the guest's Pokémon would get:
 
 - **The trade bonus,** `t` = 15: `IsTradedMon` compares the Pokémon's OT with the host.
-- **The host's level cap:** the host's badges, difficulty and flags. At difficulty 3, it is also raised by the host's slots 0–2.
+- **The host's level cap:** the host's badges, difficulty and flags. At difficulty 3 or more, it is also raised by the host's slots 0–2.
 - **The host's Exp. Share setting** (flag 0x9F2), and the host's game-clear flag for `a` and `f`.
 
 The guest's own rules need instead:

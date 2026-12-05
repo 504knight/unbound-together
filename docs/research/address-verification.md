@@ -232,6 +232,6 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 
 | What                                     | Address                                                       | Evidence                                                 | Status                                  |
 | ---------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------- |
-| `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | vars 0x5011 / 0x5012, in the expanded var block at 0x0203B374 | CFRU `src/config.h`; the host's save reads 0x12 and 1    | **verified** (read only; never written) |
+| `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | CFRU defaults: vars 0x5011 / 0x5012 | CFRU `src/config.h` only. In Unbound 0x5011 is the story var (see `gExpandedVars`), so the default doesn't hold | **wrong for Unbound**; the real source is unknown |
 | `SaveBlock1.rivalName`                   | `gSaveBlock1Ptr` (0x3005008) + 0x3A4C                         | Holds "B", the name printed as "Rival B" for the partner | **verified**                            |
 | `gTrainers[].trainerName`                | +4, 12 bytes                                                  | Trainer 0x12's name decodes and has class 0x52           | **verified** (ROM)                      |
