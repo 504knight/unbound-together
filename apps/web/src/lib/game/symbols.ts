@@ -7,7 +7,11 @@ export interface Candidate {
 	name: string;
 	address: number;
 	size: number;
-	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h' | 'runtime search (ADR 0003)';
+	source:
+		| 'CFRU BPRE.ld'
+		| 'CFRU include/global.fieldmap.h'
+		| 'CFRU include/new/ram_locs_battle.h'
+		| 'runtime search (ADR 0003)';
 }
 
 const c = (
@@ -46,7 +50,8 @@ export const CANDIDATES = [
 	c('gPlttBufferFaded', 0x20375f8, 0x400, 'runtime search (ADR 0003)'),
 	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
 	c('gSpriteCoordOffsetY', 0x2021bca, 2),
-	c('sScriptContext2Enabled', 0x3000f9c, 1)
+	c('sScriptContext2Enabled', 0x3000f9c, 1),
+	c('gTrainerBattleOpponent_A', 0x20386ae, 2, 'CFRU include/new/ram_locs_battle.h')
 ] as const satisfies readonly Candidate[];
 
 export type CandidateName = (typeof CANDIDATES)[number]['name'];
