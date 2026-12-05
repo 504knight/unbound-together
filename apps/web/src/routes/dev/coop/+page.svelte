@@ -20,6 +20,7 @@
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
 	import { createE7, primeLevelUp, readGuestRules } from './e7.ts';
+	import { createE9b } from './e9b.ts';
 	import {
 		callback2,
 		clearGuestLevelUps,
@@ -30,7 +31,7 @@
 		triggerEvolution
 	} from './e8.ts';
 	import { encodeName, partnerNames, patchDisplayedName } from './e10.ts';
-	import { cloneGuest, faintHostBench, plantHostSix, weakenBanks } from './e9.ts';
+	import { cloneGuest, faintHostBench, healBanks, plantHostSix, weakenBanks } from './e9.ts';
 	import {
 		armTagConversion,
 		checkGuestFighting,
@@ -190,6 +191,8 @@
 		log: [] as string[]
 	};
 	const handover = params.get('handover');
+	const pickParam = params.get('pick');
+	let e9b: ReturnType<typeof createE9b> | undefined;
 	/** E7 (?e7=1): guest EXP by the guest's rules; ?e7lvl=1 primes the guest lead to level up. */
 	let e7: ReturnType<typeof createE7> | undefined;
 	let e7Save: Uint8Array | null = null;
@@ -215,7 +218,11 @@
 				solo.log.push(`f${solo.frame}: battle loop; party ${s.partySpecies.join(',')}`);
 				if ((s.battleTypeFlags & 0x400001) === 0x400001) injectGuestMons(write, solo.mons);
 			}
-			if (inLoop && handover && giveBank2ToHuman(s, write, Number(handover))) {
+			// E9b (?pick=4,5: the guest's pick at each faint; ?pick=auto: the first option).
+			if (pickParam && !e9b)
+				e9b = createE9b(read, write, pickParam === 'auto' ? [] : pickParam.split(',').map(Number));
+			const bank2 = inLoop && e9b ? e9b.step(s, solo.frame) : 'human';
+			if (inLoop && handover && bank2 === 'human' && giveBank2ToHuman(s, write, Number(handover))) {
 				solo.handedOver = true;
 				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
 			}
@@ -320,7 +327,8 @@
 				__utSoloStep: soloStep,
 				__utSolo: () => ({
 					...solo,
-					mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16))
+					mons: solo.mons.map((m) => new DataView(m.buffer).getUint32(0, true).toString(16)),
+					e9b: e9b?.log ?? []
 				}),
 				__utGuestCheck: () =>
 					checkGuestFighting(readBattleSnapshot(read, solo.frame), solo.guestLead)
@@ -394,9 +402,21 @@
 				now: () => performance.now(),
 				romSha1: sha,
 				afterFrame: () => {
-					giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE);
+					const snap = readBattleSnapshot(read, 0);
+					if (pickParam && !e9b)
+						e9b = createE9b(
+							read,
+							write,
+							pickParam === 'auto' ? [] : pickParam.split(',').map(Number)
+						);
+					const bank2 = e9b ? e9b.step(snap, session?.frame ?? 0) : 'human';
+					if (bank2 === 'human') giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
 					e7?.step(session?.frame ?? 0);
 					const outcome = read(candidate('gBattleOutcome').address, 1)[0];
+					const weak = params.get('weak');
+					if (!outcome && weak) weakenBanks(read, write, weak.split(',').map(Number));
+					const heal = params.get('heal');
+					if (!outcome && heal) healBanks(read, write, heal.split(',').map(Number));
 					if (!outcome && params.get('e9lose') === '1') weakenBanks(read, write, [0, 2]);
 					if (!outcome && params.get('e8easy') === '1') weakenBanks(read, write, [1, 3]);
 				}
@@ -664,7 +684,7 @@
 	}
 
 	function openGuest() {
-		const e7Params = ['e7', 'e7lvl', 'e8easy', 'e9lose', 'guestN']
+		const e7Params = ['e7', 'e7lvl', 'e8easy', 'e9lose', 'guestN', 'pick', 'weak', 'heal']
 			.map((k) => (params.get(k) ? `&${k}=${params.get(k)}` : ''))
 			.join('');
 		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}${e7Params}`;

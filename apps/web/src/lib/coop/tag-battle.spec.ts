@@ -5,6 +5,7 @@ import {
 	armTagConversion,
 	checkGuestFighting,
 	giveBank2ToHuman,
+	returnBank2ToPartner,
 	injectGuestMons,
 	readSlots,
 	tryConvertToTag,
@@ -97,6 +98,27 @@ describe('giveBank2ToHuman', () => {
 		expect(giveBank2ToHuman(snap({ controllers: [1, 2, 0x0802e3b5, 3] }), b.write, IDLE)).toBe(
 			false
 		);
+		expect(b.writes).toEqual([]);
+	});
+});
+
+describe('returnBank2ToPartner', () => {
+	const IDLE = 0x08123457;
+	const PLAYER = 0x0802e3b5;
+	it('puts bank 2 back on the partner controller when it is idle in the player controller', () => {
+		const b = bus();
+		expect(
+			returnBank2ToPartner(snap({ controllers: [1, 2, PLAYER, 3], execBuffer: 0 }), b.write, IDLE)
+		).toBe(true);
+		expect(b.writes).toEqual([{ address: 0x3004fe8, bytes: le32(IDLE) }]);
+	});
+
+	it('waits while bank 2 is busy or not in the player controller', () => {
+		const b = bus();
+		expect(
+			returnBank2ToPartner(snap({ controllers: [1, 2, PLAYER, 3], execBuffer: 0x4 }), b.write, IDLE)
+		).toBe(false);
+		expect(returnBank2ToPartner(snap({ controllers: [1, 2, IDLE, 3] }), b.write, IDLE)).toBe(false);
 		expect(b.writes).toEqual([]);
 	});
 });
