@@ -37,7 +37,7 @@ The mkcert root CA can sign certificates for any site, so keep `rootCA-key.pem` 
 
 ## Option B: an HTTPS tunnel
 
-Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`TLS_KEY` line. Then a tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel.
+Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`TLS_KEY` line. Then a tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel. To play with someone on another network, follow [remote-play.md](remote-play.md).
 
 ## Device checklist (Phase 1 exit)
 
