@@ -43,10 +43,25 @@ function game(over: Partial<ApplierDeps> = {}) {
 		writes.push(a);
 		d.forEach((b, i) => mem.set(a + i, b));
 	};
-	const read: Read = (a, n) => Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
+	let reads = 0;
+	const read: Read = (a, n) => {
+		reads++;
+		return Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
+	};
 	write(0x3005008, Uint8Array.of(0x2c, 0x55, 0x02, 0x02));
 	writes.length = 0;
-	const g = { safe: true, backups: 0, acks: [] as number[], writes, read, write };
+	const g = {
+		safe: true,
+		backups: 0,
+		acks: [] as number[],
+		writes,
+		read,
+		write,
+		clock: 0,
+		get reads() {
+			return reads;
+		}
+	};
 	const applier = new CampaignApplier({
 		read,
 		write,
@@ -56,6 +71,7 @@ function game(over: Partial<ApplierDeps> = {}) {
 			return Promise.resolve();
 		},
 		sendAck: (v) => g.acks.push(v),
+		now: () => g.clock,
 		recipes: RECIPES,
 		allowCandidates: false,
 		...over
@@ -231,6 +247,7 @@ describe('CampaignApplier', () => {
 		expect(g.backups).toBe(0);
 		expect(readFlag(g.read, 0x820)).toBe(false);
 		story(g, 20);
+		g.clock += 5000;
 		expect(await applier.tick()).toBe('applied');
 		expect(applier.state.waiting).toBeNull();
 		expect(readVar(g.read, 0x5011)).toBe(21);
@@ -265,5 +282,32 @@ describe('CampaignApplier', () => {
 		expect(await applier.tick()).toBe('applied');
 		applier.saveWritten();
 		expect(g.acks).toEqual([1]);
+	});
+
+	it('re-checks a story wait only every 5 s: each check pauses the core', async () => {
+		const { g, applier } = game();
+		story(g, 12);
+		applier.receive(ev(1, 'story'));
+		expect(await applier.tick()).toBe('waiting');
+		const reads = g.reads;
+		g.clock = 4999;
+		story(g, 20);
+		expect(await applier.tick()).toBe('waiting');
+		expect(g.reads).toBe(reads);
+		g.clock = 5000;
+		expect(await applier.tick()).toBe('applied');
+	});
+
+	it('re-checks a recipe with no ready check only every 5 s', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'nocheck'));
+		expect(await applier.tick()).toBe('blocked');
+		const reads = g.reads;
+		g.clock = 4999;
+		expect(await applier.tick()).toBe('blocked');
+		expect(g.reads).toBe(reads);
+		g.clock = 5000;
+		writeFlag(g.read, g.write, 0x825); // the partner beat it themselves
+		expect(await applier.tick()).toBe('applied');
 	});
 });

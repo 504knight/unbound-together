@@ -19,6 +19,8 @@ export interface ApplierDeps {
 	recipes: ReadonlyMap<string, Recipe>;
 	/** DEV only: apply candidate recipes and write candidate layouts. */
 	allowCandidates: boolean;
+	/** Milliseconds, for spacing out re-checks. Default: performance.now. */
+	now?(): number;
 	/** Called after a recipe's writes (not when its marker was already set). */
 	onApplied?(label: string, version: number): void;
 }
@@ -44,12 +46,21 @@ export interface ApplierState {
 
 export type TickResult = 'idle' | 'waiting' | 'applied' | 'blocked';
 
+/**
+ * How long a story wait or a missing ready check holds before it is checked again. Each
+ * check pauses the core for several reads (readBytes, ADR 0005), and a partner can be
+ * behind for hours, while the story var changes rarely.
+ */
+export const RECHECK_MS = 5000;
+
 export class CampaignApplier {
 	#head = 0;
 	#acked = 0;
 	#applied = 0;
 	#blocked: ApplierState['blocked'] = null;
 	#waiting: ApplierState['waiting'] = null;
+	/** The next event's last check said "not yet": skip re-checking it until `until`. */
+	#held: { version: number; until: number; result: TickResult } | null = null;
 	#busy = false;
 	/** `applied` when the core last flushed the save: later writes aren't in that save. */
 	#savedUpTo: number | null = null;
@@ -83,6 +94,10 @@ export class CampaignApplier {
 	/** Applies at most the next event. Call regularly while the game runs. */
 	async tick(): Promise<TickResult> {
 		if (this.#busy) return 'waiting';
+		const now = this.deps.now?.() ?? performance.now();
+		const held = this.#held;
+		if (held && held.version === this.#applied + 1 && now < held.until) return held.result;
+		this.#held = null;
 		const e = this.#events.get(this.#applied + 1);
 		if (!e) return 'idle';
 		const recipe = this.deps.recipes.get(e.recipeId);
@@ -96,10 +111,11 @@ export class CampaignApplier {
 			return 'applied';
 		}
 		const req = recipe.requires;
-		if (req === 'not-located') return this.#block(e.version, recipe.label, 'no-ready-check');
+		if (req === 'not-located')
+			return this.#hold(e.version, now, this.#block(e.version, recipe.label, 'no-ready-check'));
 		if (req && readVar(this.deps.read, req.var) < req.atLeast) {
 			this.#waiting = { version: e.version, label: recipe.label };
-			return 'waiting';
+			return this.#hold(e.version, now, 'waiting');
 		}
 		this.#waiting = null;
 		this.#busy = true;
@@ -153,6 +169,11 @@ export class CampaignApplier {
 		if (this.deps.allowCandidates) return true;
 		if (recipe.status !== 'verified') return false;
 		return recipe.ops.every((op) => opStatus(op) === 'verified');
+	}
+
+	#hold(version: number, now: number, result: TickResult): TickResult {
+		this.#held = { version, until: now + RECHECK_MS, result };
+		return result;
 	}
 
 	#block(
