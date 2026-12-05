@@ -28,7 +28,7 @@ This is the project's core promise. Today it exists only between two windows on 
 - **By the guest's own rules (owner, after the builder check).** The guest's Pokémon get exactly the EXP the guest's own game would give:
   - no "traded Pokémon" bonus, which CFRU's `IsTradedMon` would give them in the host's game because their OT isn't the host;
   - the guest's own level cap (`IsAffectedByHardLevelCap`, which follows that player's progress);
-  - the guest's own Exp. Share setting.
+  - ~~the guest's own Exp. Share setting~~. **Changed by the owner, 2026-12-05:** the guest's Pokémon follow the host's Exp. Share setting, because the engine runs the Exp. Share step only when the host's is on (E7).
     The host's Pokémon get what the host's game would give them in a tag battle.
 - **A healthy Pokémon stays home (owner, after the builder check).** The picker always leaves the guest at least one healthy Pokémon out of the battle, so the guest never comes home with no Pokémon able to fight. A guest with only one healthy Pokémon can't join, and the prompt says why.
 - **Only wins together are shared.** When the partner is online, talking to a gym leader offers "Fight together?". If they decline, are offline or don't answer, the host fights alone as normal, and that win is the host's only.
@@ -110,7 +110,7 @@ host talks to a gym leader
           guest sees "<host> wants to fight Leader X together — Join / Not now"
           ├ decline / 30 s timeout ──▶ host resumes solo
           └ join (at the guest's next safe point) ──▶ guest picks 1–3 Pokémon, one healthy stays home
-               ──▶ BattlePrepare (their structs, plus the guest's level cap and Exp. Share setting)
+               ──▶ BattlePrepare (their structs, plus the guest's level cap and game-clear flag)
                host validates the structs, converts (DOUBLE|INGAME_PARTNER), injects slots 3–5,
                runs to the first frame bank 2 is handed over, saves state ──▶ BattleStart{state}
                guest saves its own state (the stash), loads the host's, sets the same clock
@@ -183,7 +183,7 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - The prompt appears wherever the guest is. Join takes effect at the guest's next safe point (`isSafePoint`), so the stash is never taken mid-script.
   - Join stashes the guest's game first: a save state in memory, plus a backup in the existing backup ring.
   - The guest then picks 1–3 healthy Pokémon from their party.
-- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM. Also the guest's level cap and Exp. Share setting: in range, and used only for the guest's slots.
+- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM. Also the guest's level cap and game-clear flag: in range, and used only for the guest's slots. The host recomputes what it can rather than trusting the guest's numbers.
 - **During the battle:**
   - the turn banner;
   - "Items come from <host>'s bag";
@@ -231,7 +231,7 @@ The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `
 1. **Guest EXP: works on 1 battle (E7: Kelly, 1 guest Pokémon in slot 3, guest rules identical to the host's).**
    - Each frame, the client keeps CFRU's EXP loop running past slot 2 and replaces the amount for each guest slot with `guestExpGain`, the guest's own rules: no trade bonus, the guest's cap, Exp. Share and game-clear bonuses. It also rewrites the number in the "gained N Exp. Points" message.
    - Only the trade bonus was really tested: the stand-in guest's cap, Exp. Share and game-clear flag were the host's.
-   - **The Exp. Share pass runs only if the host's Exp. Share is on.** A guest whose setting differs gets nothing, or a "gained 0" message. **Owner decision:** force or suppress that pass for the guest's slots (more memory writes), or accept the difference.
+   - **The Exp. Share pass runs only if the host's Exp. Share is on.** **Owner decision (2026-12-05):** the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag, so a pass that runs always pays out.
    - Spotting each award relies on the loop's state changing between frames; seen for slot 3 only. Slots 4–5 need a rerun with 3 guest Pokémon.
    - Host gains: one host Pokémon's matched the formula; a with/without comparison is still to do. There's no battery write.
    - A two-window run had 0 desyncs, and the guest's Pokémon levelled up.
@@ -254,6 +254,7 @@ The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `
      - (a) Unbound's partner AI picks. Works today.
      - (b) The guest picks, and the client writes the answer. Untried.
      - (c) A ROM patch.
+     - **Owner decision (2026-12-05): (b).** It needs a lab spike (where the engine takes the replacement, what to write and when) and goes in the new ADR.
 5. **Guest identity: the name works on 1 battle, the back sprite doesn't (E10).**
    - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards. Solo run only, not two-window.
    - Where Unbound keeps its partner's identity is unknown: CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var. The name was found by matching the host's rival name, which is what was printed.

@@ -47,7 +47,6 @@ export function readGuestRules(read: Read): GuestExpRules {
 			flag170B: readFlag(read, 0x170b),
 			partyLevels: levels
 		}),
-		expShare: readFlag(read, EXP_RULES.flagExpShare),
 		gameClear: readFlag(read, EXP_RULES.flagGameClear)
 	};
 }

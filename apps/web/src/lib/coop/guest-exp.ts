@@ -8,8 +8,6 @@
 export interface GuestExpRules {
 	/** The guest's own cap (`guestLevelCap`), or null when the guest has no hard cap. */
 	levelCap: number | null;
-	/** The guest's flag 0x9F2. */
-	expShare: boolean;
 	/** The guest's flag 0x82C: enables the trainer and friendship bonuses. */
 	gameClear: boolean;
 }
@@ -18,7 +16,11 @@ export interface ExpInput {
 	baseExp: number;
 	faintedLevel: number;
 	recipientLevel: number;
-	/** Which pass of the award: the battle participants, or the Exp. Share pass (half). */
+	/**
+	 * Which pass of the award: the battle participants, or the Exp. Share pass (half). The guest's
+	 * Pokémon follow the host's Exp. Share setting (owner, 2026-12-05): the engine runs that pass
+	 * only when the host's flag 0x9F2 is on, so the guest's own setting isn't used.
+	 */
 	pass: 'participant' | 'expShare';
 	trainerBattle: boolean;
 	/** Null when the recipient doesn't hold a Lucky Egg; otherwise the guest's var 0x50F6. */
@@ -34,7 +36,6 @@ const udiv = (a: number, b: number) => Math.floor((a >>> 0) / (b >>> 0));
 
 /** EXP the recipient gains for one fainted enemy in one pass; 0 when it gains none. */
 export function guestExpGain(i: ExpInput, rules: GuestExpRules): number {
-	if (i.pass === 'expShare' && !rules.expShare) return 0;
 	if (i.recipientLevel >= MAX_LEVEL) return 0;
 	if (rules.levelCap !== null && i.recipientLevel >= rules.levelCap) return 1;
 

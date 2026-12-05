@@ -55,12 +55,24 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Lucky Egg item ID** (0xC5 from CFRU) is unverified for Unbound.
 - [ ] **Find Unbound's partner source.** CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var, so where Unbound keeps the partner's trainer and back sprite is unknown. Read the ROM's versions of `B_TXT_PARTNER_NAME` handling and `LoadPartnerBackspriteIndex`, then recheck E10's name source.
 - [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidates: whatever the partner source turns out to be, if it isn't saved; or writing another back pic's tiles and palette into the partner sprite's VRAM after it loads.
-- [ ] **E7 with a real guest.** Rerun with a guest whose cap, Exp. Share setting and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
-- [ ] **Exp. Share pass for the guest (owner decision).** The engine runs it only when the host's Exp. Share is on. Choose: force or suppress it for slots 3–5, or accept the difference.
+- [ ] **E7 with a real guest.** Rerun with a guest whose cap and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
+- [x] **Exp. Share pass for the guest.** Owner (2026-12-05): the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag.
+- [ ] **Spike: the guest picks its replacement (owner chose E9 option b, 2026-12-05).** Find where the engine takes bank 2's replacement after a faint, and what the client must write to give it the guest's pick without the party menu's "can't switch" refusal. Lab only, memory writes; goes in the new ADR.
 - [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
 - [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
 - [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
 - [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` under the app's ROM name (E8). Check the app's backups on that origin, and clear the save if the app should start fresh. The co-op lab and the bench now use their own ROM name (`lab.gba`), so this can't happen again.
+
+## Waiting on the owner: test later (2026-12-05)
+
+Things only the owner can do. Each points to where its steps are.
+
+- [ ] **Make the spike fixtures** (`docs/testing/fixtures.md`): `gym1-before.state`, `host-six-trainer.state`, a `guest-three` party, `guest-levelup.state`, `loss-trainer.state`. They unblock the E7, E8 and E9 reruns above.
+- [ ] **Run `/dev/bench` on both iPhones** (`docs/testing/iphone.md`, "Stepped-mode bench"). If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
+- [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
+- [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
+- [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
+- [ ] **Agree the new ADR** for the Phase 4 memory writes, once drafted.
 
 ## Open questions
 

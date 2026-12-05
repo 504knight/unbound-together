@@ -77,7 +77,7 @@ The guest's own rules need instead:
 
 - `t` = 10;
 - the cap from the guest's own flags, vars and party;
-- the guest's 0x9F2 and 0x82C.
+- the guest's 0x82C. (Not the guest's 0x9F2: the owner chose on 2026-12-05 that the guest's Pokémon follow the host's Exp. Share setting, since the engine runs that pass only when the host's is on.)
 
 The guest can send all of these with its Pokémon. Task 4 replaces the amount for slots 3–5 with `guestExpGain`.
 

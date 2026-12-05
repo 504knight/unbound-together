@@ -125,7 +125,7 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 
 - Seen on 1 battle: Kelly, 1 guest Pokémon in slot 3, the host's 2-Pokémon party.
 - **The guest's rules were the host's own.** With no `guest.state`, the guest Pokémon came from `trainer-battle.state`'s enemy party, and `readGuestRules` read the flags, vars and party of that same state (cap 20, Exp. Share on, game not cleared). Only the trade bonus differed. A guest with a different cap, Exp. Share setting or game-clear flag is untested.
-- **The Exp. Share pass is the host's.** The engine runs pass 1 only if the *host's* flag 0x9F2 is on. With the host's off and the guest's on, the guest's benched Pokémon would get nothing. With the host's on and the guest's off, the lab writes 0 and the message reads "gained 0 Exp. Points", where the guest's own game would show none. Neither was run. This needs an owner decision (force or suppress pass 1 for slots 3–5, or accept the difference).
+- **The Exp. Share pass is the host's.** The engine runs pass 1 only if the *host's* flag 0x9F2 is on. With the host's off and the guest's on, the guest's benched Pokémon would get nothing. With the host's on and the guest's off, the lab writes 0 and the message reads "gained 0 Exp. Points", where the guest's own game would show none. Neither was run. **Owner decision (2026-12-05): follow the host's setting.** `guestExpGain` no longer takes the guest's flag, so the "gained 0" case is gone.
 - **Fresh amounts are spotted by `prevTracker`.** That was seen for slot 3 only. For slots 4–5, or after a level-up, the loop's states may pass within one frame, and the engine's amount (trade bonus included) would go through unreplaced. Rerun with `guestN=3`.
 
 **Setup:**

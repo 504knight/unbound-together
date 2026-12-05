@@ -13,7 +13,7 @@ const gible: ExpInput = {
 	friendship: 70,
 	couldHaveEvolved: false
 };
-const owner: GuestExpRules = { levelCap: 20, expShare: true, gameClear: false };
+const owner: GuestExpRules = { levelCap: 20, gameClear: false };
 
 describe('guestExpGain', () => {
 	it('matches the gains observed on the owner fixture', () => {
@@ -21,8 +21,12 @@ describe('guestExpGain', () => {
 		expect(guestExpGain({ ...gible, recipientLevel: 9, pass: 'expShare' }, owner)).toBe(61);
 	});
 
-	it('gives nothing in the Exp. Share pass when the guest has Exp. Share off', () => {
-		expect(guestExpGain({ ...gible, pass: 'expShare' }, { ...owner, expShare: false })).toBe(0);
+	// Owner decision (2026-12-05): the guest's Pokémon follow the host's Exp. Share setting. The
+	// engine runs the Exp. Share pass only when the host's is on, so every pass that runs pays out.
+	it('pays the Exp. Share pass whatever the guest has set', () => {
+		const rules = { levelCap: 20, gameClear: false };
+		expect(guestExpGain({ ...gible, recipientLevel: 9, pass: 'expShare' }, rules)).toBe(61);
+		expect(rules).not.toHaveProperty('expShare');
 	});
 
 	it('gives 1 at or above the guest level cap, and is uncapped with no cap', () => {
@@ -50,7 +54,7 @@ describe('guestExpGain', () => {
 
 	it('keeps the integer order of operations for large values', () => {
 		const big = { ...gible, baseExp: 608, faintedLevel: 100, recipientLevel: 1, luckyEggLevel: 3 };
-		const r = { levelCap: null, expShare: true, gameClear: true };
+		const r = { levelCap: null, gameClear: true };
 		expect(guestExpGain({ ...big, friendship: 255, couldHaveEvolved: true }, r)).toBe(329014);
 	});
 });
