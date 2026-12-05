@@ -18,6 +18,7 @@
 	} from '#lib/game/battle-state.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
+	import { createE7, primeLevelUp, readGuestRules } from './e7.ts';
 	import {
 		armTagConversion,
 		checkGuestFighting,
@@ -172,6 +173,9 @@
 		log: [] as string[]
 	};
 	const handover = params.get('handover');
+	/** E7 (?e7=1): guest EXP by the guest's rules; ?e7lvl=1 primes the guest lead to level up. */
+	let e7: ReturnType<typeof createE7> | undefined;
+	let e7Save: Uint8Array | null = null;
 
 	async function soloStep(mask: number, frames = 1): Promise<BattleSnapshot> {
 		let s = readBattleSnapshot(read, solo.frame);
@@ -198,21 +202,37 @@
 				solo.handedOver = true;
 				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
 			}
+			if (e7 && solo.loopFrame >= 0 && !session) e7.step(solo.frame);
 			s = readBattleSnapshot(read, solo.frame);
 		}
 		core.setKeys(0);
 		return s;
 	}
 
+	function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+		return !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+	}
+
 	async function runSoloTag() {
 		try {
 			await bootStepped();
 			solo.mons = await guestMons();
+			if (params.get('e7') === '1') {
+				const rules = readGuestRules(read);
+				if (params.get('e7lvl') === '1') primeLevelUp(read, solo.mons[0]);
+				e7 = createE7(read, (a, d) => core.writeBytes(a, d), rules, solo.mons.length);
+			}
 			const lead = solo.mons[0];
 			solo.guestLead = lead[0x20] | (lead[0x21] << 8);
 			await loadState(await fixture('host-trainer.state'));
 			armTagConversion((a, d) => core.writeBytes(a, d));
+			e7Save = core.exportSave();
 			Object.assign(globalThis, {
+				__utE7: () => ({
+					rules: e7?.rules,
+					log: e7?.log ?? [],
+					saveUnchanged: sameBytes(e7Save, core.exportSave())
+				}),
 				__utSoloStep: soloStep,
 				__utSolo: () => ({
 					...solo,
@@ -271,14 +291,27 @@
 			const sha = await romSha1();
 			if (me === 'guest') {
 				guestSent = await guestMons();
+				if (params.get('e7') === '1') {
+					// Lab: both windows read the guest's rules from the same synthetic fixture;
+					// the real flow sends them with the guest's Pokémon (design §4).
+					if (params.get('e7lvl') === '1') primeLevelUp(read, guestSent[0]);
+					e7 = createE7(read, write, readGuestRules(read), guestSent.length);
+				}
 				guestStash = await core.saveStateBytes();
+			} else if (params.get('e7') === '1') {
+				const mons = await guestMons();
+				e7 = createE7(read, write, readGuestRules(read), mons.length);
 			}
+			Object.assign(globalThis, { __utE7: () => ({ rules: e7?.rules, log: e7?.log ?? [] }) });
 			session = new CoopSession(me, {
 				emu: core,
 				send,
 				now: () => performance.now(),
 				romSha1: sha,
-				afterFrame: () => giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE)
+				afterFrame: () => {
+					giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE);
+					e7?.step(session?.frame ?? 0);
+				}
 			});
 			channel = new BroadcastChannel('ut-coop-lab');
 			channel.onmessage = (e) => {
@@ -535,7 +568,10 @@
 	}
 
 	function openGuest() {
-		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}`;
+		const e7Params = ['e7', 'e7lvl']
+			.map((k) => (params.get(k) ? `&${k}=${params.get(k)}` : ''))
+			.join('');
+		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}${e7Params}`;
 		window.open(url, 'ut-coop-guest', 'popup,width=560,height=640');
 	}
 

@@ -189,3 +189,16 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | Flag 0x16E0 (hard level cap)       | expanded flag        | 1 on the owner's save                                        | `FlagGet(0x16E0)` at 0x089E15BC and 0x08A10474        | static (cap not reached) |
 | Var 0x50F6 (Lucky Egg level)       | expanded var         | 0 on the owner's save                                        | `VarGet(0x50F6)` after the hold-effect 0x28 check     | static                   |
 | `GetCurrentLevelCap`               | 0x08A10474 (code)    | –                                                            | Run in a Thumb interpreter; table in `guest-exp.md`   | static                   |
+
+### E7 additions (2026-12-05)
+
+| What                     | Address                       | Evidence                                                                                                              | Status                      |
+| ------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `gBankFainted`           | 0x2023D6D                     | Indexes the fainted enemy's `gBattleMons` entry; the base EXP and level read through it give the engine's own amounts | **verified** (E7)           |
+| `gBattleMons[].level`    | +0x2A                         | Lv8 for Kelly's Pokémon, matching the trainer data                                                                    | **verified**                |
+| `gBaseExpBySpecies`      | 0x08A7AD60 (ROM)              | Base 60 (Snorunt) and 61 (Vanillite, Smoochum) reproduce the engine's amounts                                         | **verified**                |
+| `gExperienceTables`      | 0x08253AE4 (ROM), 6 × 101 u32 | The medium-fast row gave 1331 for Lv11, and the guest levelled at exactly 1331                                        | **verified** (one row)      |
+| `gBattleTextBuff3`       | 0x2022AD8                     | Holds the EXP number buffer `FD 01 04 0A <u32>`                                                                       | **verified**                |
+| `gBattleBufferA`         | 0x2022BC4, 0x200 per bank     | Bank 2's print command carries a copy of the number buffer (seen at 0x2023002)                                        | **verified**                |
+| `gDisplayedStringBattle` | 0x202298C                     | Holds the expanded message; rewriting the digits changed the text on screen                                           | **verified**                |
+| `gLeveledUpInBattle`     | 0x3004FD4                     | Bit 3 set when the guest's slot 3 levelled up                                                                         | **verified** (bit per slot) |

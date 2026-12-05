@@ -3,27 +3,29 @@
 Plan: `docs/superpowers/plans/2026-12-04-phase-2c-battle-spike.md`. ROM SHA-1 `b4776b82a4c7915d0fadeaa27e013523f99dfd94`, mGBA WASM with patches 0001–0004, desktop Chrome, stepped mode. Frame numbers count stepped frames after loading the state.
 
 Fixtures (owner-made, not committed):
+
 - `host-trainer.state`: the player stands one tile above Picnicker Kelly's line of sight (Vanillite Lv8, Smoochum Lv8). Party: Gible Lv12, Snorunt. The trace walks down for 24 frames (`?walk=down`), and Kelly spots the player.
 - Synthetic guest: the valid structs of `gEnemyParty` in `trainer-battle.state`. That is one Snorunt Lv10, personality `0x000a8578`, distinct from the host's Snorunt (`0xbe225d42`).
 
 ## Start-of-battle trace (Task 2, unmodified single battle)
 
-| Frame | Event |
-|---|---|
-| 181 | `gBattleTypeFlags` gets TRAINER (0x8) while still in the overworld script (`callback2` 0x80565A9) |
-| 270 | `callback2` leaves the overworld (0x800FD9D) |
-| 282 | `callback2` 0x8010509; controllers 0–3 reset to 0x802E311 |
-| 287 | IS_MASTER (0x4) added |
-| 288 | `SetControllerToPlayer` (0x802E315) in bank 0 → **anchor verified** |
-| 308 | `callback2` = `BattleMainCB2` |
-| 309 | bank 0 idles in `PlayerBufferRunCommand` (0x802E3B5) → **anchor verified** |
-| 315 | `gBattleMons` loaded |
+| Frame | Event                                                                                             |
+| ----- | ------------------------------------------------------------------------------------------------- |
+| 181   | `gBattleTypeFlags` gets TRAINER (0x8) while still in the overworld script (`callback2` 0x80565A9) |
+| 270   | `callback2` leaves the overworld (0x800FD9D)                                                      |
+| 282   | `callback2` 0x8010509; controllers 0–3 reset to 0x802E311                                         |
+| 287   | IS_MASTER (0x4) added                                                                             |
+| 288   | `SetControllerToPlayer` (0x802E315) in bank 0 → **anchor verified**                               |
+| 308   | `callback2` = `BattleMainCB2`                                                                     |
+| 309   | bank 0 idles in `PlayerBufferRunCommand` (0x802E3B5) → **anchor verified**                        |
+| 315   | `gBattleMons` loaded                                                                              |
 
 `gActiveBattler` reads 2 (= `gBattlersCount`) on **every** frame boundary. `BattleMainCB2` ends each frame by looping `gActiveBattler` over all battlers, so the value at a frame boundary says nothing about who is choosing. It is not usable for routing.
 
 ## E1: tag conversion by memory write — **pass**
 
 `armTagConversion` clears stale flags. Then `tryConvertToTag` ORs `0x400001` (DOUBLE | INGAME_PARTNER) on frame 181, the first frame with TRAINER set, before the party is built.
+
 - In the battle loop: flags `0x40000D`, `gBattlersCount` 4, banks `[Gible 496, Vanillite 635, partner, Smoochum 238]`. Both of Kelly's Pokémon are out at once.
 - On screen: a partner trainer sprite next to the player, 4 balls on the player side and 2 on the enemy's. The partner is named "Rival B" with a red-haired back sprite: whatever `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` hold in this save. The engine built that partner's team (species 246) into slots 3–5.
 - No ROM patch, and no need to know Unbound's `FLAG_TAG_BATTLE` / `VAR_PARTNER` locations.
@@ -55,26 +57,29 @@ Fixtures (owner-made, not committed):
 ## E4: two-window lockstep — **pass (3/3 battles, 0 desyncs)**
 
 Setup:
+
 - `/dev/coop?role=host` in the main Chrome window and `?role=guest` in a popup, linked by `BroadcastChannel`.
 - Popups, not tabs: Chrome pauses `requestAnimationFrame` in background tabs.
 - The host sets up the tag battle locally (E1–E3), saves state on the first frame bank 2 is handed over, loads it itself, and sends it.
 - Both windows set the clock after loading, then step one lockstep frame per animation frame with a 4-frame input delay. A memory hash is compared every 60 frames.
 
-| Battle | Input | Frames | Checkpoints matched | Desyncs | Speed | Worst wait for partner |
-|---|---|---|---|---|---|---|
-| 1 | scripted (A every 0.5 s; the owner picked the switch-in after Gible fainted) | 5,962 | 99 | 0 | 60 fps | 0 ms |
-| 2 | scripted, same as 1 | 4,972 | 82 | 0 | 60 fps | 0 ms |
-| 3 | owner played both windows by keyboard, including menus | 88,021 | 1,467 | 0 | 24 fps average | 0 ms (host) |
+| Battle | Input                                                                        | Frames | Checkpoints matched | Desyncs | Speed          | Worst wait for partner |
+| ------ | ---------------------------------------------------------------------------- | ------ | ------------------- | ------- | -------------- | ---------------------- |
+| 1      | scripted (A every 0.5 s; the owner picked the switch-in after Gible fainted) | 5,962  | 99                  | 0       | 60 fps         | 0 ms                   |
+| 2      | scripted, same as 1                                                          | 4,972  | 82                  | 0       | 60 fps         | 0 ms                   |
+| 3      | owner played both windows by keyboard, including menus                       | 88,021 | 1,467               | 0       | 24 fps average | 0 ms (host)            |
 
 - Both windows run on one machine, so "worst wait" measures pacing, not network latency. It is also a floor: a wait shorter than about one animation frame (16 ms) reads as 0.
 - Battle 3's lower average speed is **not diagnosed**: the host never waited for the guest. The likely cause is Chrome throttling a covered or unfocused window. Plan B, with two devices, will measure it properly.
 - Scripted battles from the same start state are near replays, which is itself evidence of determinism.
 
 **Lab defects found and fixed while running E4:**
+
 - The scripted player only pressed A, so it re-selected fainted Gible. It now idles outside the battle loop.
 - A stale popup's `bye` ended a new battle. Each window now pins its partner by id at the first hello.
 
 **Owner observations (battle 3):**
+
 - **The guest is idle while the host chooses.** The engine collects choices one battler at a time (bank 0, then bank 2), and the keys follow. A "Your turn / Waiting for host…" banner, from the same rule as routing, is now in the lab.
 - **Pokémon (party menu) from bank 2 opened nothing.** The synthetic guest has one Pokémon, so most likely there is nobody to switch to. **Untested** with a 2–3 Pokémon guest.
 - **Cube (bag) from bank 2 opened a bag with 4 Poké Balls: the host's.** The battle runs entirely in the host's memory; only the guest's party structs are injected.
@@ -97,6 +102,7 @@ Setup:
 CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when the enemy has at most one usable Pokémon and the battle is not a raid or link battle ("Error prevention"). Our conversion happens before that point, so such a battle should fall back to a single battle. **Unconfirmed at runtime**: there was no `one-mon-trainer.state` fixture.
 
 ## Still open
+
 - **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
 - **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
 - **Bag policy.** Items used by the guest come from the host's bag.
@@ -119,3 +125,38 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
   - Identical end slots in both windows.
   - Write-back went through: HP 31 → 28, EXP unchanged at 1000.
   - The host's party was clean afterwards.
+
+## E7: guest EXP by the guest's rules — **pass, memory writes only** (Phase 4 spike 1, 2026-12-05)
+
+**Setup:**
+
+- `/dev/coop?…&e7=1&e7lvl=1`; logic in `apps/web/src/lib/coop/{exp-loop,guest-exp}.ts`, lab glue in `routes/dev/coop/e7.ts`.
+- Host: `host-trainer.state`, the Kelly battle (Vanillite Lv8 and Smoochum Lv8, base EXP 61).
+- Guest: the synthetic guest from `trainer-battle.state`, a Snorunt Lv10. Its EXP is set 1 below Lv11 (1330), so it levels up.
+- Guest rules read from the guest's state: cap 20, Exp. Share on, game not cleared.
+
+**What the lab does each frame**, from the EXP state machine (`guest-exp.md`):
+
+1. **Continue the loop.** When the engine stops after slot 2 (`End` with `expGetterMonId` = 3 under `INGAME_PARTNER`), set the tracker back to `CheckCurrentMonDeserving`.
+2. **Replace the amount.** On the frame a guest slot's amount is calculated (`CheckCurrentMonDeserving` → `SetStats`), write `guestExpGain` into `gBattleMoveDamage`.
+3. **Fix the message.** "gained N Exp. Points" was already prepared with the engine's N. Rewrite the number in three places:
+   - `gBattleTextBuff3`;
+   - the print command's copy in `gBattleBufferA` (bank 2);
+   - the already expanded `gDisplayedStringBattle`. The number comes after "gained", so it isn't drawn yet.
+
+**Results:**
+
+| Check                                         | Result                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (a) The guest gets the guest's amount         | **Pass.** The engine computed 121 and 114, with the trade bonus (1.5×) because the OT isn't the host. The lab wrote 81 and 76, the formula without it. The guest's EXP rose by exactly those amounts, in both solo runs and the two-window run.                                                                                       |
+| (b) The host's slots are untouched            | **Pass, by the formula.** The host's Snorunt Lv9 got 86 per enemy in the solo run, exactly the formula with the host's rules. In the two-window run, the battle's Exp. Share pass also ran for the host as usual. A same-input rerun without E7 isn't possible: the guest's extra messages shift every later frame.                   |
+| (c) Level-up and move prompts go to the guest | **Level-up: pass.** "Snorunt grew to Lv. 11" and the stats box run on bank 2's controller (`gBattleExecBuffer` = 0b100), so the turn-aware routing gives them to the guest's keys. `gLeveledUpInBattle` bit 3 was set (see spike 2). **Move-learn prompt: not seen.** Snorunt learns nothing at 11; this needs `guest-levelup.state`. |
+| Message text                                  | Without the fix it shows "gained 121 Exp. P" while 81 is given. With the three rewrites it shows "Snorunt gained 81 Exp. Points!".                                                                                                                                                                                                    |
+| (d) No battery save                           | **Pass.** `exportSave()` was byte-identical before and after the solo run.                                                                                                                                                                                                                                                            |
+| (e) Lockstep with E7 on both sides            | **Pass.** 4,085 frames, 69 checkpoints matched, 0 desyncs, 60 fps. The last E7 log entries (the awards at f2749 and f3946 and the pass-1 continue at f4077) match in both windows. The guest's write-back shows EXP 1330 → 1487 and Lv10 → 11, and the host's party holds no guest Pokémon.                                           |
+
+**Gate (plan Task 4, step 7):** no ROM patch needed so far. Still open:
+
+- the move-learn prompt;
+- `couldHaveEvolved` (spike 2);
+- the Lucky Egg item ID 0xC5, which comes from CFRU's constants and isn't checked in Unbound.
