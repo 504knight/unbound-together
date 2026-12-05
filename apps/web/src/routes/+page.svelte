@@ -156,8 +156,29 @@
 	let battleRaf = 0;
 	let battleStepping = false;
 	function startBattleLoop() {
+		// Dev only: two players in two tabs of one desktop window, where one tab is always hidden
+		// and gets no animation frames. A message-channel tick (about 60 Hz) stands in while hidden.
+		const hiddenTick = import.meta.env.DEV ? new MessageChannel() : null;
+		let hiddenLast = 0;
+		let generation = 0;
+		const next = () => {
+			const g = ++generation;
+			if (hiddenTick && document.hidden) {
+				hiddenTick.port1.onmessage = () => {
+					if (g !== generation) return;
+					if (performance.now() - hiddenLast < 16) return void hiddenTick.port2.postMessage(0);
+					hiddenLast = performance.now();
+					frame();
+				};
+				hiddenTick.port2.postMessage(0);
+			} else battleRaf = requestAnimationFrame(() => g === generation && frame());
+		};
+		if (hiddenTick)
+			document.addEventListener('visibilitychange', () => {
+				if (document.hidden) next(); // a queued animation frame would never come
+			});
 		const frame = () => {
-			battleRaf = requestAnimationFrame(frame);
+			next();
 			if (!battle || mode !== 'playing' || !room?.code) return;
 			if (!battle.running) return battle.onDisplayFrame();
 			if (battleStepping) return;
@@ -167,7 +188,7 @@
 				.catch((e: unknown) => flash(`Battle error: ${e instanceof Error ? e.message : String(e)}`))
 				.finally(() => (battleStepping = false));
 		};
-		battleRaf = requestAnimationFrame(frame);
+		next();
 	}
 
 	/** Dev-only battle flags (Task 14): `?anyTrainer=1`, `?corruptChecksumAt=<frame>`. */
