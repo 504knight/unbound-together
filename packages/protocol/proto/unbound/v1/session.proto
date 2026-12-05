@@ -56,6 +56,8 @@ enum ErrorCode {
   // The resume token belongs to a session that a newer Hello of the same player replaced
   // (the game was opened in another tab or device). The client stops instead of taking over.
   ERROR_CODE_SESSION_REPLACED = 10;
+  // A battle message named no battle, or not the room's current one.
+  ERROR_CODE_NO_BATTLE = 11;
 }
 
 message Error {

@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package unbound.v1;
+
+// Co-op gym battles (Phase 4 slice 1). The server owns the state machine, relays
+// battle messages between the two players only, keeps the input log for resume,
+// and compares checksums and results. See docs/protocol/v1.md "Battles".
+
+enum BattleState {
+  BATTLE_STATE_UNSPECIFIED = 0;
+  BATTLE_STATE_REQUESTED = 1;
+  BATTLE_STATE_ACCEPTED = 2;
+  BATTLE_STATE_PREPARING = 3;
+  BATTLE_STATE_ACTIVE = 4;
+  BATTLE_STATE_RESOLVING = 5;
+  BATTLE_STATE_COMPLETED = 6;
+  BATTLE_STATE_CANCELLED = 7;
+  BATTLE_STATE_FAILED = 8;
+  BATTLE_STATE_DISCONNECTED = 9;
+}
+
+// host → server. The server derives the gym from its own table and refuses any other trainer.
+message BattleRequest {
+  uint32 trainer_id = 1;
+}
+
+// guest → server
+message BattleAccept {
+  string battle_id = 1;
+}
+
+// guest → server
+message BattleDecline {
+  string battle_id = 1;
+}
+
+// either player, before ACTIVE
+message BattleCancel {
+  string battle_id = 1;
+  string reason = 2;
+}
+
+message GuestRules {
+  uint32 level_cap = 1; // 0 = no cap
+  bool game_clear = 2;
+}
+
+// guest → server → host. mons: 1-3 party structs of 100 bytes.
+message BattlePrepare {
+  string battle_id = 1;
+  repeated bytes mons = 2;
+  GuestRules rules = 3;
+}
+
+// host → server → guest, one per chunk; index 0 first. data ≤ 48 KiB, total_size ≤ 1 MiB.
+message BattleStart {
+  string battle_id = 1;
+  uint32 index = 2;
+  uint32 count = 3;
+  uint32 total_size = 4;
+  bytes sha256 = 5;
+  int64 epoch_ms = 6;
+  bytes data = 7;
+}
+
+// owner of these frames → server → partner. keys[i] is frame first_frame + i.
+message BattleInput {
+  string battle_id = 1;
+  uint32 first_frame = 2;
+  repeated uint32 keys = 3;
+}
+
+// either → server → partner
+message BattleChecksum {
+  string battle_id = 1;
+  uint32 frame = 2;
+  bytes sha1 = 3;
+}
+
+// either → server. slots_sha256: SHA-256 of party slots 3-5 (300 bytes) at end_frame.
+message BattleResult {
+  string battle_id = 1;
+  uint32 outcome = 2;
+  uint32 trainer_id = 3;
+  uint32 end_frame = 4;
+  bytes slots_sha256 = 5;
+}
+
+// either, during ACTIVE: a local desync, or the player quit
+message BattleAbort {
+  string battle_id = 1;
+  string reason = 2;
+}
+
+// either, after a reconnect: send me the partner's inputs and checksums from next_frame on
+message BattleResume {
+  string battle_id = 1;
+  uint32 next_frame = 2;
+}
+
+// server → both, on every state change and on a grace-period start
+message BattleStatus {
+  string battle_id = 1;
+  BattleState state = 2;
+  uint32 trainer_id = 3;
+  uint32 gym = 4;
+  string host_user_id = 5;
+  string guest_user_id = 6;
+  string reason = 7;
+  uint32 partner_grace_ms = 8; // > 0 while the partner is disconnected
+}

@@ -37,6 +37,8 @@ const (
 	// The resume token belongs to a session that a newer Hello of the same player replaced
 	// (the game was opened in another tab or device). The client stops instead of taking over.
 	ErrorCode_ERROR_CODE_SESSION_REPLACED ErrorCode = 10
+	// A battle message named no battle, or not the room's current one.
+	ErrorCode_ERROR_CODE_NO_BATTLE ErrorCode = 11
 )
 
 // Enum value maps for ErrorCode.
@@ -53,6 +55,7 @@ var (
 		8:  "ERROR_CODE_NOT_IN_ROOM",
 		9:  "ERROR_CODE_RESUME_EXPIRED",
 		10: "ERROR_CODE_SESSION_REPLACED",
+		11: "ERROR_CODE_NO_BATTLE",
 	}
 	ErrorCode_value = map[string]int32{
 		"ERROR_CODE_UNSPECIFIED":      0,
@@ -66,6 +69,7 @@ var (
 		"ERROR_CODE_NOT_IN_ROOM":      8,
 		"ERROR_CODE_RESUME_EXPIRED":   9,
 		"ERROR_CODE_SESSION_REPLACED": 10,
+		"ERROR_CODE_NO_BATTLE":        11,
 	}
 )
 
@@ -515,7 +519,7 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\tclient_ms\x18\x01 \x01(\x03R\bclientMs\"L\n" +
 	"\x05Error\x12)\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x15.unbound.v1.ErrorCodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage*\xce\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage*\xe8\x02\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16ERROR_CODE_BAD_VERSION\x10\x01\x12\x1a\n" +
@@ -528,7 +532,8 @@ const file_unbound_v1_session_proto_rawDesc = "" +
 	"\x16ERROR_CODE_NOT_IN_ROOM\x10\b\x12\x1d\n" +
 	"\x19ERROR_CODE_RESUME_EXPIRED\x10\t\x12\x1f\n" +
 	"\x1bERROR_CODE_SESSION_REPLACED\x10\n" +
-	"b\x06proto3"
+	"\x12\x18\n" +
+	"\x14ERROR_CODE_NO_BATTLE\x10\vb\x06proto3"
 
 var (
 	file_unbound_v1_session_proto_rawDescOnce sync.Once
