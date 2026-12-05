@@ -322,7 +322,7 @@
 			const target = levelEvolution(read, species)?.target;
 			if (!target) throw new Error(`Species ${species} has no level-up evolution`);
 			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
-			const task = triggerEvolution(read, write, slot, target, true);
+			const task = triggerEvolution(read, write, slot, target);
 			evo.log.push(`f${evo.frame}: slot ${slot} species ${species} -> ${target}, task ${task}`);
 			Object.assign(globalThis, {
 				__utEvoStep: evoStep,

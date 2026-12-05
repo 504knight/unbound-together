@@ -278,7 +278,8 @@
 		auto: 'In-game save',
 		manual: 'Kept by you',
 		'before-import': 'Before replacing',
-		'before-recipe': 'Before shared progress'
+		'before-recipe': 'Before shared progress',
+		'before-battle': 'Before a co-op battle'
 	};
 
 	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).
