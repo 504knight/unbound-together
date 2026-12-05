@@ -35,8 +35,7 @@ const inVanillaFlags = (f: number) => isInt(f) && f >= 0 && f < EXPANDED_FLAGS_S
 const inExpandedFlags = (f: number) =>
 	isInt(f) && f >= EXPANDED_FLAGS_START && f < EXPANDED_FLAGS_END;
 const inVanillaVars = (v: number) => isInt(v) && v >= VARS_START && v < VARS_START + VARS_COUNT;
-const inExpandedVars = (v: number) =>
-	isInt(v) && v >= EXPANDED_VARS_START && v < EXPANDED_VARS_END;
+const inExpandedVars = (v: number) => isInt(v) && v >= EXPANDED_VARS_START && v < EXPANDED_VARS_END;
 
 /** Whether writes to this flag's region are allowed without the DEV override. */
 export function flagStatus(flag: number): LayoutStatus {

@@ -63,7 +63,7 @@ A partner who is behind must not skip story: the scripts between their point and
 | 4–8 | not touched           | —                                                       | not located         | —        |
 
 - Story var 0x5011 runs 0–42 in the ROM, then stops. Gyms 4–8 must track progress elsewhere; gym 5's script sets var 0x500C to 45, a lead.
-- **Gyms 4–8 have no ready condition yet, so they never apply** (`'waiting'`, reason `'story'`), DEV included, until one is located. Without one we'd risk the story skip the owner ruled out.
+- **Gyms 4–8 have no ready condition yet, so they never apply** (blocked, reason `'no-ready-check'`: the panel says it needs an app update), DEV included, until one is located. Without one we'd risk the story skip the owner ruled out.
 - Each row stays `candidate` until a fixture shows the partner standing at that point with the var at that value.
 
 **Ops.** Two new ops join `setFlag` and `setVar`:
