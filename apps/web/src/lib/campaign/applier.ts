@@ -2,11 +2,13 @@
  * Applies the room's shared progress to this player's own game: one event at a time, in
  * version order, only at a safe point, with a backup first. The server hears about it only
  * after the next in-game save (CampaignAck), so quitting without saving just delivers the
- * event again; applying is idempotent because each recipe's marker is checked first.
+ * event again; applying is idempotent because each recipe's marker is checked first. A recipe
+ * whose `requires` the partner's story hasn't reached waits (holding later events), so no
+ * story is skipped; one with no known ready check never applies.
  */
 import type { Read, Write } from '../game/checks';
-import { readFlag, VARS_STATUS, writeFlag, writeVar } from '../game/flags';
-import type { Recipe } from './recipes';
+import { readFlag, readVar } from '../game/flags';
+import { applyOp, opStatus, type Recipe } from './recipes';
 
 export interface ApplierDeps {
 	read: Read;
@@ -31,7 +33,13 @@ export interface ApplierState {
 	head: number;
 	acked: number;
 	applied: number;
-	blocked: { version: number; label: string; reason: 'unknown-recipe' | 'unverified' } | null;
+	blocked: {
+		version: number;
+		label: string;
+		reason: 'unknown-recipe' | 'unverified' | 'no-ready-check';
+	} | null;
+	/** The next event waits for this player to reach it in their own story. */
+	waiting: { version: number; label: string } | null;
 }
 
 export type TickResult = 'idle' | 'waiting' | 'applied' | 'blocked';
@@ -41,6 +49,7 @@ export class CampaignApplier {
 	#acked = 0;
 	#applied = 0;
 	#blocked: ApplierState['blocked'] = null;
+	#waiting: ApplierState['waiting'] = null;
 	#busy = false;
 	/** `applied` when the core last flushed the save: later writes aren't in that save. */
 	#savedUpTo: number | null = null;
@@ -49,7 +58,13 @@ export class CampaignApplier {
 	constructor(private readonly deps: ApplierDeps) {}
 
 	get state(): ApplierState {
-		return { head: this.#head, acked: this.#acked, applied: this.#applied, blocked: this.#blocked };
+		return {
+			head: this.#head,
+			acked: this.#acked,
+			applied: this.#applied,
+			blocked: this.#blocked,
+			waiting: this.#waiting
+		};
 	}
 
 	/** CampaignStatus: everything up to `acked` is already in this player's saved game. */
@@ -76,19 +91,24 @@ export class CampaignApplier {
 		this.#blocked = null;
 		if (!this.deps.isSafe()) return 'waiting';
 		if (readFlag(this.deps.read, recipe.marker)) {
+			this.#waiting = null;
 			this.#applied = e.version;
 			return 'applied';
 		}
+		const req = recipe.requires;
+		if (req === 'not-located') return this.#block(e.version, recipe.label, 'no-ready-check');
+		if (req && readVar(this.deps.read, req.var) < req.atLeast) {
+			this.#waiting = { version: e.version, label: recipe.label };
+			return 'waiting';
+		}
+		this.#waiting = null;
 		this.#busy = true;
 		try {
 			await this.deps.backup();
 			// The game kept running during the backup: re-check before touching memory.
 			if (!this.deps.isSafe()) return 'waiting';
 			const opts = { allowCandidate: this.deps.allowCandidates };
-			for (const op of recipe.ops) {
-				if (op.op === 'setFlag') writeFlag(this.deps.read, this.deps.write, op.flag, opts);
-				else writeVar(this.deps.read, this.deps.write, op.id, op.value, opts);
-			}
+			for (const op of recipe.ops) applyOp(this.deps.read, this.deps.write, op, opts);
 			this.#applied = e.version;
 			this.deps.onApplied?.(recipe.label, e.version);
 			return 'applied';
@@ -132,11 +152,16 @@ export class CampaignApplier {
 	#writable(recipe: Recipe): boolean {
 		if (this.deps.allowCandidates) return true;
 		if (recipe.status !== 'verified') return false;
-		return recipe.ops.every((op) => op.op === 'setFlag' || VARS_STATUS === 'verified');
+		return recipe.ops.every((op) => opStatus(op) === 'verified');
 	}
 
-	#block(version: number, label: string, reason: 'unknown-recipe' | 'unverified'): TickResult {
+	#block(
+		version: number,
+		label: string,
+		reason: NonNullable<ApplierState['blocked']>['reason']
+	): TickResult {
 		this.#blocked = { version, label, reason };
+		this.#waiting = null;
 		return 'blocked';
 	}
 }

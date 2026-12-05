@@ -13,6 +13,8 @@
 		<p class="warn">
 			{state.blocked.label} is waiting for an app update. Nothing was changed in your game.
 		</p>
+	{:else if state.waiting}
+		<p class="muted">{state.waiting.label}: recorded when you reach it in the story.</p>
 	{:else if state.applied > state.acked}
 		<p class="muted">Save in the game to finish.</p>
 	{/if}
