@@ -1,6 +1,6 @@
 # ADR 0006: Memory writes for co-op gym battles (Phase 4, slice 1)
 
-- **Status:** accepted, 2026-12-05. The owner agreed to it as written (CLAUDE.md: anything that writes to emulator memory or alters gameplay needs an ADR and the owner's agreement). [Amendment 1](#amendment-1-write-4-becomes-bank-2-routing-proposed-2026-12-05), which replaces write 4, is **proposed** and waits for the owner.
+- **Status:** accepted, 2026-12-05. The owner agreed to it as written (CLAUDE.md: anything that writes to emulator memory or alters gameplay needs an ADR and the owner's agreement). [Amendment 1](#amendment-1-write-4-becomes-bank-2-routing-accepted-2026-12-05), which replaces write 4, was **accepted** by the owner on 2026-12-05.
 - **Builds on:** [ADR 0001](0001-coop-battle-mechanism.md), the tag conversion, guest injection and bank 2 hand-over. Those writes are unchanged.
 - **Evidence:** `docs/research/battle-spike.md` E7–E10 and E9b; addresses in `docs/research/address-verification.md`.
 
@@ -65,7 +65,9 @@ From `docs/backlog.md`:
 - mid-turn replacement requests: faint, U-turn and Baton Pass done (E9c); Volt Switch, Parting Shot, Eject Button and Emergency Exit by source only;
 - the iPhone bench.
 
-## Amendment 1: write 4 becomes bank 2 routing (proposed, 2026-12-05)
+## Amendment 1: write 4 becomes bank 2 routing (accepted, 2026-12-05)
+
+**Owner, 2026-12-05:** accepted as written. The guest also picks the replacement for a mid-turn request (U-turn, Baton Pass, Eject Button), as after a faint.
 
 **Why.** Write 4 hands bank 2 to the partner controller when its Pokémon faints. A U-turn, Baton Pass or Eject Button asks for a replacement while the Pokémon is standing, so write 4 can't see it coming. And the engine handles the request in the frame it is sent. E9c found a way to see every request before a controller does.
 
