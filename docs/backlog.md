@@ -47,6 +47,17 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
 - [ ] **Bike and surf animation (waiting for a save on a bike or surfing).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables aren't observed (ADR 0004). Neither player has a bike or Surf yet (2026-12-04). Faking one would mean writing to memory, so wait for a real save from either player, then save a state on a bike and one surfing. Check first whether the surfed-on Pokémon is a separate sprite: the partner display only draws the player, so a surfing partner may show sitting on bare water.
 
+## From the Phase 4 spikes (2026-12-05)
+
+- [ ] **Fixtures the spikes still need:** `gym1-before.state` (gym 1 runtime check), `host-six-trainer.state`, `guest-three`, `guest-levelup.state` and `loss-trainer.state`. Rerun E9 and the E7 move-learn check on real parties when they exist (`docs/testing/fixtures.md`).
+- [ ] **Guest move-learn prompt.** A guest Pokémon learning a move on level-up wasn't seen (E7). Check which bank's controller asks.
+- [ ] **Evolution reader.** Port `GetEvolutionTargetSpecies` for methods other than level (friendship, items, time, moves, maps). It feeds both E8's target and E7's "could have evolved" bonus. The table is at ROM 0x099F3A7A.
+- [ ] **Lucky Egg item ID** (0xC5 from CFRU) is unverified for Unbound.
+- [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidate: write another back pic's tiles and palette into the partner sprite's VRAM after it loads.
+- [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
+- [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
+- [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` (E8). Clear it if the main app on that origin should start fresh.
+
 ## Open questions
 
-- [ ] **`gBattleOutcome` is unverified.** It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.
+- [x] **`gBattleOutcome` is unverified.** Verified in E9: 1 for a win, 2 for a loss. It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.

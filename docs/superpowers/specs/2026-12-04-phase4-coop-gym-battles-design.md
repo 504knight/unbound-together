@@ -191,8 +191,8 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - "<partner> disconnected — waiting (12 s)…" during a grace period.
 - **End.**
   - Both phones read slots 3–5 and `gBattleOutcome` on the first frame the outcome is non-zero, as the lab does. The guest phone stops there.
-  - **The host continues** in its own game. Before the engine's post-battle evolution check, the host clears bits 3–5 of `gLeveledUpInBattle`, so that a guest Pokémon's level-up can't evolve the host's own restored slot 3–5 Pokémon. This is a host-only write after the guest has stopped, so it can't desync. The address is unverified today: the builder verifies it.
-  - **The guest,** after `COMPLETED`: restores the stash, writes back its Pokémon with the existing personality + OT ID matching (whole structs, so EXP, level, moves and HP come along), then handles evolution (§5).
+  - **The host continues** in its own game. Before the engine's post-battle evolution check, the host clears bits 3–5 of `gLeveledUpInBattle`, so that a guest Pokémon's level-up can't evolve the host's own restored slot 3–5 Pokémon. This is a host-only write after the guest has stopped, so it can't desync. _Spike result: the address is verified, and in the tested path the engine already drops bit 3 when it restores the host's slots (E8). The clear stays as a defence._
+  - **The guest,** after `COMPLETED`: restores the stash, writes back its Pokémon with the existing personality + OT ID matching (whole structs, so EXP, level, moves and HP come along), then handles evolution (§5). _Spike result: the guest's client starts the evolution scene itself with the E8 trigger, for each of its Pokémon that levelled up and can evolve._
   - **After `FAILED` or `DISCONNECTED`:** the guest restores the stash and writes nothing. The host restores its pre-conversion state only if the battle hadn't reached its outcome; after the outcome it keeps its own result as a solo battle.
 - **Safe-point rules (ADR 0005):** everything that decides or writes uses `readBytes`, and nothing cosmetic runs during the battle.
 
@@ -223,6 +223,41 @@ Each spike ends with evidence rows in `address-verification.md` or `battle-spike
 ### 6. Protocol
 
 New messages in `packages/protocol/proto/unbound/v1/battle.proto`, all reliable and ordered: `BattleRequest`, `BattleAccept`, `BattleDecline`, `BattleCancel`, `BattlePrepare`, `BattleStart`, `BattleInput`, `BattleChecksum`, `BattleResult`, `BattleAbort`, `BattleStatus` (server → clients). The fields follow §2–4. The builder fixes the exact shapes, and the generated TS and Go are committed as usual.
+
+## Spike results (2026-12-05)
+
+The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **All six spikes found a memory-only answer, or are waiting on the owner. None needs a ROM patch.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
+
+1. **Guest EXP: works (E7).**
+   - Each frame, the client keeps CFRU's EXP loop running past slot 2 and replaces the amount for each guest slot with `guestExpGain`, the guest's own rules: no trade bonus, the guest's cap, Exp. Share and game-clear bonuses. It also rewrites the number in the "gained N Exp. Points" message.
+   - Host gains are unchanged, by the formula. There's no battery write.
+   - A two-window run had 0 desyncs, and the guest's Pokémon levelled up.
+   - **Open:**
+     - the move-learn prompt (needs `guest-levelup.state`);
+     - the "could have evolved" bonus (the evolution reader from spike 2);
+     - the Lucky Egg item ID.
+2. **Guest evolution: works (E8).**
+   - In the guest's own game after write-back, the client adds the evolution scene's start task (`Task_BeginEvolutionScene`), sets the after-scene callback to `CB2_ReturnToField`, and switches callback2.
+   - The scene, cancelling with B, walking, saving and reloading all pass.
+   - **Open:** a port of `GetEvolutionTargetSpecies` for evolution methods other than level (friendship, items, time). No fallback such as "evolve at the next level-up" is needed.
+3. **Gym leader table: done** (`lib/campaign/gym-leaders.ts`). Each leader has 4 trainer IDs, picked by difficulty (var 0x50DF). Gym 1's runtime check waits for `gym1-before.state`.
+4. **Party edge cases: E9, on lab stand-ins** because the fixtures don't exist yet.
+   - Passes:
+     - a 6-Pokémon host (order and bytes kept);
+     - a 3-Pokémon guest's write-back;
+     - a loss (outcome 2, normal whiteout, fainted guest Pokémon written back);
+     - gym 1 can be a two-on-two (ROM).
+   - **Owner decision: who picks the guest's replacement** when its active Pokémon faints. On the player controller the party menu refuses the guest's own Pokémon, which is a softlock.
+     - (a) Unbound's partner AI picks. Works today.
+     - (b) The guest picks, and the client writes the answer. Untried.
+     - (c) A ROM patch.
+5. **Guest identity: the name works, the back sprite doesn't (E10).**
+   - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards.
+   - The back sprite has no RAM-only way yet. Slice 1 shows the host's save's partner sprite, as planned, and the fix is backlogged.
+6. **Phone speed: desktop done, phones pending (E11).**
+   - Mac Chrome: per step p95 7.0 ms.
+   - The 24 fps didn't come back in three scripted two-window runs.
+   - **Owner:** run `/dev/bench` on both iPhones. If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
 
 ## Constraints
 
