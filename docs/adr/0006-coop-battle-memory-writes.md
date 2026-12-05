@@ -1,6 +1,6 @@
 # ADR 0006: Memory writes for co-op gym battles (Phase 4, slice 1)
 
-- **Status:** accepted, 2026-12-05. The owner agreed to it as written (CLAUDE.md: anything that writes to emulator memory or alters gameplay needs an ADR and the owner's agreement).
+- **Status:** accepted, 2026-12-05. The owner agreed to it as written (CLAUDE.md: anything that writes to emulator memory or alters gameplay needs an ADR and the owner's agreement). [Amendment 1](#amendment-1-write-4-becomes-bank-2-routing-proposed-2026-12-05), which replaces write 4, is **proposed** and waits for the owner.
 - **Builds on:** [ADR 0001](0001-coop-battle-mechanism.md), the tag conversion, guest injection and bank 2 hand-over. Those writes are unchanged.
 - **Evidence:** `docs/research/battle-spike.md` E7–E10 and E9b; addresses in `docs/research/address-verification.md`.
 
@@ -51,7 +51,7 @@ Slice 1 makes the writes below and no others. Each is a RAM write. None touches 
 ## Consequences
 
 - The host's own Pokémon get exactly what a tag battle gives them. The guest's get what their own game would give, except that Exp. Share follows the host (owner's call).
-- A new failure mode: a guest replacement request that isn't a faint (U-turn, Baton Pass, Eject Button, Red Card) would hit the party menu's refusal, as in E9 2c. Slice 1 must hand bank 2 to the partner controller for those too, or end the battle cleanly. Untested.
+- A new failure mode: a guest replacement request that isn't a faint (U-turn, Baton Pass, Eject Button) would hit the party menu's refusal, as in E9 2c. Amendment 1 handles these (E9c). Red Card and Roar ask no one, so they need nothing.
 - These writes depend on Unbound 2.1.1.1's layout. A different build needs the E7, E8, E9b and E10 rows rechecked.
 
 ## Still to verify before shipping
@@ -62,5 +62,27 @@ From `docs/backlog.md`:
 - the guest's move-learn prompt;
 - the host's EXP with and without the writes;
 - write 5 in two windows;
-- mid-turn replacement requests;
+- mid-turn replacement requests: faint, U-turn and Baton Pass done (E9c); Volt Switch, Parting Shot, Eject Button and Emergency Exit by source only;
 - the iPhone bench.
+
+## Amendment 1: write 4 becomes bank 2 routing (proposed, 2026-12-05)
+
+**Why.** Write 4 hands bank 2 to the partner controller when its Pokémon faints. A U-turn, Baton Pass or Eject Button asks for a replacement while the Pokémon is standing, so write 4 can't see it coming. And the engine handles the request in the frame it is sent. E9c found a way to see every request before a controller does.
+
+**Change.** Write 4 is replaced by:
+
+| # | Write | Where | When | Spike |
+| --- | --- | --- | --- | --- |
+| 4 | Route each command bank 2 receives | `gBattlerControllerFuncs[2]` ← `BattleControllerDummy` (0x0802E311) while bank 2 is idle, so its next command waits. Then ← the player controller for an ordinary command, or ← the partner controller with `gBattleStruct->switchoutIndex[0]` ← the guest's pick for a forced replacement (`CONTROLLER_CHOOSEPOKEMON`, case `PARTY_MUST_CHOOSE_MON`) | From bank 2's first `CONTROLLER_CHOOSEACTION` until the outcome frame. On the outcome frame bank 2 goes back to the player controller for good | E9b, E9c |
+
+- **ADR 0001's hand-over is kept for the intro** (it gives bank 2 to the player controller). Routing takes over from it at the first action choice.
+- **The pick rule gets simpler.** The engine now waits on bank 2 until the guest picks. So the guest's phone shows its picker when the router reports a forced replacement, and the pick travels in a lockstep input as before. There's no deadline before the engine asks.
+- **If the guest is gone,** the router answers with the partner AI's choice (`switchoutIndex[0]` left at 6), the same fallback as before. Untested: no run left the pick at 6.
+- **Cost:** every bank 2 command runs one frame later than in the unmodified game, on both phones alike.
+- **Validation is unchanged:** `pickByte` refuses any slot that isn't the guest's own, present, healthy and not already in.
+
+**Alternatives.**
+
+- Predicting the request from the guest's chosen move, item or ability. Rejected: it means a table of every switching move, item and ability, plus the cases where they fail (no Pokémon to switch to, Sheer Force, a fainted target). Missing one freezes the battle.
+- Ending the battle cleanly on a mid-turn request. Rejected: the battle should go on.
+

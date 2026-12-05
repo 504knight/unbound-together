@@ -254,7 +254,7 @@ The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `
      - (a) Unbound's partner AI picks. Works today.
      - (b) The guest picks, and the client writes the answer. Untried.
      - (c) A ROM patch.
-     - **Owner decision (2026-12-05): (b).** Spiked in E9b. The client gives bank 2 back to Unbound's partner controller after the faint and writes the guest's pick to `gBattleStruct->switchoutIndex[0]`, which that controller already honours. It worked in 3 solo runs and 1 two-window run (4,507 frames, 0 desyncs). Mid-turn requests (U-turn, Baton Pass, Eject Button) are untested.
+     - **Owner decision (2026-12-05): (b).** Spiked in E9b. The client gives bank 2 back to Unbound's partner controller after the faint and writes the guest's pick to `gBattleStruct->switchoutIndex[0]`, which that controller already honours. It worked in 3 solo runs and 1 two-window run (4,507 frames, 0 desyncs). Mid-turn requests (U-turn, Baton Pass, Eject Button) are handled by routing bank 2's commands (E9c; faint, U-turn and Baton Pass run, the rest by source), pending the owner's agreement to ADR 0006 amendment 1.
 5. **Guest identity: the name works on 1 battle, the back sprite doesn't (E10).**
    - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards. Solo run only, not two-window.
    - Where Unbound keeps its partner's identity is unknown: CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var. The name was found by matching the host's rival name, which is what was printed.
