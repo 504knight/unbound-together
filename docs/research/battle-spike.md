@@ -249,3 +249,28 @@ None of this task's fixtures exist yet (`host-six-trainer.state`, `guest-three`,
 - **(c) Patch the party menu's ownership check.** That's a ROM change, so it needs an ADR.
 
 Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Pokémon.
+
+## E10: the guest's name and back sprite (Phase 4 spike 5, 2026-12-05)
+
+**Where the partner's identity comes from** (CFRU source, then runtime):
+
+- **No RAM copy is made at battle start.** The text code (`B_TXT_PARTNER_NAME`, `battle_strings.c:879`) reads `VAR_PARTNER` (0x5011) each time a message is built. The back sprite (`LoadPartnerBackspriteIndex`, `multi.c:619`) reads `VAR_PARTNER_BACKSPRITE` (0x5012).
+- Both vars sit in Unbound's expanded var block, 0x0203B374, which is saved. So writing them breaks the rule.
+- On the host's save, `VAR_PARTNER` = 0x12 and `VAR_PARTNER_BACKSPRITE` = 1, left from an earlier story battle.
+- Unbound prints this partner as "Rival B", where "B" is the host's **rival name** (SaveBlock1 + 0x3A4C). Trainer 0x12's own name isn't used.
+
+**Name: works with RAM writes only** (`?e10=<name>`, `routes/dev/coop/e10.ts`):
+
+- Each frame, the partner's name is rewritten as a whole word inside `gDisplayedStringBattle`, after the game expands a message and before it's drawn. This is E7's technique.
+- Names looked for: the trainer name and the rival name.
+- The send-out line showed **"Rival Mika sent out Snorunt!"**.
+- The intro ("You are challenged by Picnicker Kelly!") and the end-of-battle texts don't name the partner.
+- "Withdrew" lines go through the same buffer (E9 showed "Rival B withdrew Snorunt!") but weren't rechecked here.
+- The class word "Rival" stays. It could be dropped the same way.
+- **The host's vars 0x5000–0x51FF were byte-identical before and after the battle:** nothing was written there.
+
+**Back sprite: no safe way found.**
+
+- The partner's back pic is chosen from `VAR_PARTNER_BACKSPRITE` when the sprite loads, so the guest sees the host's rival sprite.
+- Not tried: writing another back pic's decompressed tiles and palette into the partner sprite's VRAM after it loads. That's RAM, not the save, but it needs the pic table and an LZ77 decoder.
+- Per the plan, slice 1 ships with the host's save's partner sprite and the guest's name patched in the text.

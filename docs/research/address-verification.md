@@ -227,3 +227,11 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | `gTrainers[].doubleBattle` / `.partySize` | +24 (u32) / +32 (u8) | Gym leader rows read as double with 2–4 Pokémon for gym 1; Kelly's row gives her 2 Pokémon as fought      | **verified** (ROM + one battle) |
 | `gBattleMons[].hp`                        | +0x28                | Writing 1 dropped the battler to 1 HP and it fainted on the next hit                                      | **verified**                    |
 | Party `hp`                                | +0x56                | Writing 0 before the battle made the bench count as fainted                                               | **verified**                    |
+
+### E10 additions (2026-12-05)
+
+| What                                     | Address                                                       | Evidence                                                 | Status                                  |
+| ---------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------- |
+| `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | vars 0x5011 / 0x5012, in the expanded var block at 0x0203B374 | CFRU `src/config.h`; the host's save reads 0x12 and 1    | **verified** (read only; never written) |
+| `SaveBlock1.rivalName`                   | `gSaveBlock1Ptr` (0x3005008) + 0x3A4C                         | Holds "B", the name printed as "Rival B" for the partner | **verified**                            |
+| `gTrainers[].trainerName`                | +4, 12 bytes                                                  | Trainer 0x12's name decodes and has class 0x52           | **verified** (ROM)                      |

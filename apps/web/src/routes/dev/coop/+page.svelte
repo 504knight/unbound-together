@@ -28,6 +28,7 @@
 		speciesAt,
 		triggerEvolution
 	} from './e8.ts';
+	import { encodeName, partnerNames, patchDisplayedName } from './e10.ts';
 	import { cloneGuest, faintHostBench, plantHostSix, weakenBanks } from './e9.ts';
 	import {
 		armTagConversion,
@@ -219,6 +220,15 @@
 			}
 			if (e7 && solo.loopFrame >= 0 && !session) e7.step(solo.frame);
 			if (solo.loopFrame >= 0) e8Watch(write);
+			const e10 = params.get('e10'); // lab: the guest's name to show for the partner
+			if (e10 && solo.loopFrame >= 0) {
+				const to = encodeName(e10);
+				const n = partnerNames(read).reduce(
+					(k, from) => k + patchDisplayedName(read, write, from, to),
+					0
+				);
+				if (n) solo.log.push(`f${solo.frame}: E10 partner name patched (${n})`);
+			}
 			s = readBattleSnapshot(read, solo.frame);
 		}
 		core.setKeys(0);
