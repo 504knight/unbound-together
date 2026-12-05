@@ -43,7 +43,7 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Pixel layering (lower priority).** The partner is now hidden during conversations, menus, scenes and battles (`isSafePoint`). It still draws above roofs, treetops and tall grass. Drawing it under them would mean copying the console's layer order, using the BG control registers (I/O, not yet in the patch 0006 memory map).
 - [ ] **Other hair styles, bikes and surfing are unobserved.** A customised girl and boy passed on the phones (2026-12-04). If a look's frames are built in RAM, the sender falls back to the marker; check a bike and surfing on the phones.
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
-- [ ] **Bike and surf animation (next, its own design and plan).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables weren't observed on the fixture (ADR 0004).
+- [ ] **Bike and surf animation (waiting for a save on a bike or surfing).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables aren't observed (ADR 0004). Neither player has a bike or Surf yet (2026-12-04). Faking one would mean writing to memory, so wait for a real save from either player, then save a state on a bike and one surfing. Check first whether the surfed-on Pokémon is a separate sprite: the partner display only draws the player, so a surfing partner may show sitting on bare water.
 
 ## Open questions
 
