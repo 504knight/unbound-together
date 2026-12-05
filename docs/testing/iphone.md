@@ -15,6 +15,7 @@ open "$(mkcert -CAROOT)"              # AirDrop rootCA.pem to the iPhone
 ```
 
 On the iPhone:
+
 1. Settings → Profile Downloaded → Install.
 2. Settings → General → About → Certificate Trust Settings → enable full trust for the mkcert root.
 
@@ -44,45 +45,45 @@ Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`
 
 Record the iPhone model, iOS version, and whether each check ran in Safari or the Home Screen app.
 
-| Check | How | Result |
-|---|---|---|
-| Cross-origin isolated | Setup screen shows no "cross-origin isolated" error | Pass (game booted in Safari over mkcert HTTPS) |
-| Same in Home Screen app | Add to Home Screen, open it, repeat | Pass (game starts from the Home Screen app) |
-| ROM intake | Pick the .gba (or FireRed + .ups together); game starts | Pass |
-| Speed | Title screen and overworld run at full speed with no audio crackle | Pass ("runs smoothly") |
-| Audio | Music plays after the first tap; check with the silent switch both ways | Pass (music plays; silent switch not checked) |
-| Touch controls | D-pad diagonals, holding B to run, A/B together, L/R, Start/Select | Pass ("work reliably"; individual cases not itemized) |
-| Landscape | Rotate; screen and controls stay usable | Pass |
-| In-game save persists | Save in game, force-quit app, reopen, Continue | Pass (survived force-quit) |
-| Backups | Menu lists an "In-game save" backup after saving | |
-| Export/import | Export .sav to Files, import it back | |
-| Background | Switch apps for 1 min, return; game resumes, no lost save | |
-| Storage eviction | Note whether iOS cleared data after a week unused (Safari tab vs Home Screen) | |
-| Clock | Unbound's day/night uses the RTC; check in-game time matches the phone | |
-| Memory | No reloads or crashes over 20 minutes of play | |
-| Offline | Airplane mode, open the Home Screen app, Continue | |
+| Check                   | How                                                                           | Result                                                |
+| ----------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Cross-origin isolated   | Setup screen shows no "cross-origin isolated" error                           | Pass (game booted in Safari over mkcert HTTPS)        |
+| Same in Home Screen app | Add to Home Screen, open it, repeat                                           | Pass (game starts from the Home Screen app)           |
+| ROM intake              | Pick the .gba (or FireRed + .ups together); game starts                       | Pass                                                  |
+| Speed                   | Title screen and overworld run at full speed with no audio crackle            | Pass ("runs smoothly")                                |
+| Audio                   | Music plays after the first tap; check with the silent switch both ways       | Pass (music plays; silent switch not checked)         |
+| Touch controls          | D-pad diagonals, holding B to run, A/B together, L/R, Start/Select            | Pass ("work reliably"; individual cases not itemized) |
+| Landscape               | Rotate; screen and controls stay usable                                       | Pass                                                  |
+| In-game save persists   | Save in game, force-quit app, reopen, Continue                                | Pass (survived force-quit)                            |
+| Backups                 | Menu lists an "In-game save" backup after saving                              |                                                       |
+| Export/import           | Export .sav to Files, import it back                                          |                                                       |
+| Background              | Switch apps for 1 min, return; game resumes, no lost save                     |                                                       |
+| Storage eviction        | Note whether iOS cleared data after a week unused (Safari tab vs Home Screen) |                                                       |
+| Clock                   | Unbound's day/night uses the RTC; check in-game time matches the phone        |                                                       |
+| Memory                  | No reloads or crashes over 20 minutes of play                                 |                                                       |
+| Offline                 | Airplane mode, open the Home Screen app, Continue                             |                                                       |
 
 ## Phase 2A regression (2026-12-04)
 
 Build: vendored thenick775/mgba `c0d1964` + patches 0001–0004, served over mkcert HTTPS. Same device as Phase 1 (iPhone 17, iOS 26.7.2).
 
-| Check | Result |
-|---|---|
-| Boots in Safari and the Home Screen app | Pass (Safari needed a full close and reopen to pick up the new build) |
-| Controls, music, smoothness | Pass |
-| In-game save survives a force-quit (Home Screen app) | Pass; the existing Phase 1 save loaded |
-| Note | Safari and the Home Screen app keep separate storage, so Safari had the ROM but no save. "Continue playing" shows whenever a ROM is installed, even without a save. |
+| Check                                                | Result                                                                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boots in Safari and the Home Screen app              | Pass (Safari needed a full close and reopen to pick up the new build)                                                                                               |
+| Controls, music, smoothness                          | Pass                                                                                                                                                                |
+| In-game save survives a force-quit (Home Screen app) | Pass; the existing Phase 1 save loaded                                                                                                                              |
+| Note                                                 | Safari and the Home Screen app keep separate storage, so Safari had the ROM but no save. "Continue playing" shows whenever a ROM is installed, even without a save. |
 
 ## Phase 2B two-device check (2026-12-04)
 
 Owner-run on two devices against the HTTPS server, using a build from before the final review fixes (b876010, 8851cb4).
 
-| Check | Result |
-|---|---|
-| Create a room and join by link | Pass |
-| Each device shows the partner's marker | Pass |
-| Lock one phone for 30 s, then unlock | Pass: it came back into the room without re-joining |
-| Lock one phone for more than 3 min | Pass: the room closed, both games kept running, and neither marker showed. The "Room closed" text was only in the menu, so it was missed; it now also shows as a toast on the game screen. |
+| Check                                  | Result                                                                                                                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Create a room and join by link         | Pass                                                                                                                                                                                       |
+| Each device shows the partner's marker | Pass                                                                                                                                                                                       |
+| Lock one phone for 30 s, then unlock   | Pass: it came back into the room without re-joining                                                                                                                                        |
+| Lock one phone for more than 3 min     | Pass: the room closed, both games kept running, and neither marker showed. The "Room closed" text was only in the menu, so it was missed; it now also shows as a toast on the game screen. |
 
 ## Phase 3 two-device check (pending)
 
@@ -108,34 +109,35 @@ curl -sk -X POST https://127.0.0.1:8443/dev/campaign/events \
 
 Production builds apply no gym recipe yet (they are unverified), so a phone should show the event as waiting and change nothing in the game. Applying, saving, the ack and the takeover rule were checked on the desktop dev build. (Safari and the Home Screen app keep separate storage, so on one phone they are two different players.)
 
-| Check | Result |
-|---|---|
-| Reload a phone (Safari and Home Screen app): it is back in the room without re-joining | |
-| Restart the server: both phones come back into the room | |
-| Emit `gym:1`: Menu → Play together shows "Gym 1 badge is waiting for an app update"; the trainer card still has no badge | |
-| Lock one phone, emit `gym:2`, unlock: the menu shows "Shared progress: 0 of 2" | |
-| Save in the game while in a room with the partner's marker showing: no freeze, and Menu → Backups lists the save | |
+| Check                                                                                                                    | Result |
+| ------------------------------------------------------------------------------------------------------------------------ | ------ |
+| Reload a phone (Safari and Home Screen app): it is back in the room without re-joining                                   |        |
+| Restart the server: both phones come back into the room                                                                  |        |
+| Emit `gym:1`: Menu → Play together shows "Gym 1 badge is waiting for an app update"; the trainer card still has no badge |        |
+| Lock one phone, emit `gym:2`, unlock: the menu shows "Shared progress: 0 of 2"                                           |        |
+| Save in the game while in a room with the partner's marker showing: no freeze, and Menu → Backups lists the save         |        |
 
 ### Partner sprite check (2026-12-04)
 
 Run the server as in Option A (the Phase 3 command above also works). Both phones in one room, on the same map.
 
-| Check | Result |
-|---|---|
-| Each phone shows the other player as their trainer sprite (not the blue dot), feet on the right tile | **Pass**: a customised girl and a customised boy, each as customised |
-| Walking, running and turning: the partner faces and steps the right way, smoothly enough | **Partly**: "decent, but not completely smooth". Reworked by the smooth-movement change; recheck below |
-| On a bike, or with a different character look (if available): the partner's look is right | Looks: pass (above). Bike: not tested |
-| In the evening or at night (device clock): the partner still shows, untinted (known limit) | Not tested |
+| Check                                                                                                | Result                                                                                                 |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Each phone shows the other player as their trainer sprite (not the blue dot), feet on the right tile | **Pass**: a customised girl and a customised boy, each as customised                                   |
+| Walking, running and turning: the partner faces and steps the right way, smoothly enough             | **Partly**: "decent, but not completely smooth". Reworked by the smooth-movement change; recheck below |
+| On a bike, or with a different character look (if available): the partner's look is right            | Looks: pass (above). Bike: not tested                                                                  |
+| In the evening or at night (device clock): the partner still shows, untinted (known limit)           | Not tested                                                                                             |
 
 ### Smooth movement check (pending)
 
 Same setup. Watch the partner while they walk, run and stop; then walk and run past them while they stand still.
 
-| Check | Result |
-|---|---|
-| Partner walking and running looks as smooth as your own player: even speed, legs moving every step, no hitches | |
-| Running past a standing partner: the partner stays on its tile and doesn't slide against the map | |
-| Partner stops on the right tile and faces the way they last turned | |
-| On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit) | |
-| Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005) | |
-
+| Check                                                                                                          | Result |
+| -------------------------------------------------------------------------------------------------------------- | ------ |
+| Partner walking and running looks as smooth as your own player: even speed, legs moving every step, no hitches |        |
+| Running past a standing partner: the partner stays on its tile and doesn't slide against the map               |        |
+| Partner stops on the right tile and faces the way they last turned                                             |        |
+| On a bike or surfing: the partner glides at the right speed (legs show the sender's frames, a known limit)     |        |
+| Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                       |        |
+| Evening and night: the partner dims like your own character; through a door, both fade together                |        |
+| Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards          |        |

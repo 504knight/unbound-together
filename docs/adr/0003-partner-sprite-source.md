@@ -11,12 +11,12 @@ The sender describes its own player's current frame as a **ROM address**, and th
 
 `SpriteRef = { tiles, colors, width, height, hFlip }`:
 
-| Field | How the sender gets it |
-|---|---|
-| `tiles` | `gPlayerAvatar` → event object → `spriteId` (+0x04) → `gSprites[spriteId]`. Then `anims[animNum][animCmdIndex]` gives `imageValue`, and `images[imageValue].data` is the address. |
-| `width`, `height` | OAM shape (attr0 bits 14–15) and size (attr1 bits 14–15), through the GBA size table. The player is 32×32. |
-| `hFlip` | Bit 22 of the same `AnimFrameCmd` (east is west, mirrored). |
-| `colors` | 32 bytes from `gPlttBufferUnfaded` (0x20371F8) + 0x200 + `paletteNum` × 32. The game keeps its own colours there and applies the time-of-day tint only on the way to hardware, so these are untinted for default and customised looks alike. |
+| Field             | How the sender gets it                                                                                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tiles`           | `gPlayerAvatar` → event object → `spriteId` (+0x04) → `gSprites[spriteId]`. Then `anims[animNum][animCmdIndex]` gives `imageValue`, and `images[imageValue].data` is the address.                                                            |
+| `width`, `height` | OAM shape (attr0 bits 14–15) and size (attr1 bits 14–15), through the GBA size table. The player is 32×32.                                                                                                                                   |
+| `hFlip`           | Bit 22 of the same `AnimFrameCmd` (east is west, mirrored).                                                                                                                                                                                  |
+| `colors`          | 32 bytes from `gPlttBufferUnfaded` (0x20371F8) + 0x200 + `paletteNum` × 32. The game keeps its own colours there and applies the time-of-day tint only on the way to hardware, so these are untinted for default and customised looks alike. |
 
 ### Guards (sender)
 
@@ -44,6 +44,10 @@ The sender describes its own player's current frame as a **ROM address**, and th
 
 ## Limits (accepted for v1)
 
-- **Not tinted.** The receiver draws the partner untinted. Comparing the receiver's own unfaded and hardware palettes gives the scene's tint, so tinting the partner is a cheap follow-up.
+- **Tinted like the scene (2026-12-04).**
+  - The receiver fits the game's palette blend, `c + (((blend − c) × coeff) >> 4)` per channel (CFRU `dns.c`; screen fades use the same blend), from its own player's unfaded and hardware colours. It applies that blend to the partner's colours (`lib/game/scene-tint.ts`).
+  - The fit is exact at 13:00 and at 21:00 on the fixture.
+  - A read that doesn't fit, for example two palettes read a frame apart mid-fade, keeps the last tint, so the partner never flashes bright.
+  - The fallback marker stays untinted.
 - **Layering.** Like the marker, the sprite draws above roofs, grass and text boxes, and is hidden in battle.
 - **Verified on the default boy look and one customised boy** (skin, hair colour, outfit and trim). A girl's customised look, other hair styles, bikes and surfing use the same fields but are not yet observed. If a look's frames are built in RAM rather than ROM, the sender fails closed to the marker.
