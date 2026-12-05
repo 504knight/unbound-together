@@ -23,7 +23,9 @@ Known small issues that were deliberately deferred. Each line says where the iss
 ## From Phase 3 (2026-12-04)
 
 - [ ] **Find Unbound's expanded flag/var storage.** Every gym script also sets flags (leader 0x16CD+, story) and vars (0x5011) that live outside vanilla `SaveBlock1`. Until they are located and verified, all 8 gym recipes stay `candidate` and no gym is shared in production. See `docs/research/gym-recipes.md`.
-- [ ] **Gym trainer flags.** The scripts set "beaten" flags for each gym's trainers; find their base and decide whether recipes should set them.
+- [x] **Gym trainer flags (decided 2026-12-04).** Shared gyms leave the gym's trainers unbeaten, so the partner can still battle them for experience.
+- [ ] **Gym gift item (TM) in both players' bags.** The leader gives an item after the badge (Unbound's `C1` command). When a gym is shared, the partner should get it too, so each player can teach the TM to their own Pokémon. Needs the bag layout located and verified, and the item each gym gives decoded from `C1`.
+- [ ] **Story progress for gyms 4–8.** Story var 0x5011 stops at 42 (gym 3). Find the var later gyms use (lead: gym 5's script sets 0x500C to 45), so gyms 4–8 get a ready check and can be shared.
 - [ ] **Verify vars in the game.** `VARS_STATUS` is `candidate` (`apps/web/src/lib/game/flags.ts`); the applier refuses var writes outside dev until this is verified like the flags were.
 - [ ] **Invite codes never expire.** Rooms live in Postgres and `Sweep` only evicts memory, so an empty room's code keeps working. Decide on an expiry (e.g. 30 days without a member online) and a cleanup job.
 - [ ] **The takeover message is wrong.** The tab that lost its session to another tab or device says "Room closed. You can keep playing on your own." It should say the game was opened elsewhere.

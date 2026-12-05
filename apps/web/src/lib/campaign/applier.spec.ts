@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Read, Write } from '../game/checks';
-import { readFlag, writeFlag } from '../game/flags';
+import { readFlag, readVar, writeFlag } from '../game/flags';
 import { CampaignApplier, type ApplierDeps } from './applier';
 import type { Recipe } from './recipes';
 
@@ -18,8 +18,23 @@ const RECIPES = new Map([
 	['a', recipe('a', 0x820)],
 	['b', recipe('b', 0x821)],
 	['c', recipe('c', 0x822)],
-	['cand', recipe('cand', 0x823, 'candidate')]
+	['cand', recipe('cand', 0x823, 'candidate')],
+	[
+		'story',
+		{
+			...recipe('story', 0x824),
+			ops: [
+				{ op: 'raiseVar', id: 0x5011, value: 21 },
+				{ op: 'setFlag', flag: 0x824 }
+			],
+			requires: { var: 0x5011, atLeast: 20, evidence: 'test' }
+		}
+	],
+	['nocheck', { ...recipe('nocheck', 0x825), requires: 'not-located' }]
 ]);
+
+/** Story var 0x5011 (expanded vars, 0x0203B374 + 0x22). */
+const story = (g: { write: Write }, v: number) => g.write(0x0203b374 + 0x22, Uint8Array.of(v, 0));
 
 function game(over: Partial<ApplierDeps> = {}) {
 	const mem = new Map<number, number>();
@@ -28,10 +43,25 @@ function game(over: Partial<ApplierDeps> = {}) {
 		writes.push(a);
 		d.forEach((b, i) => mem.set(a + i, b));
 	};
-	const read: Read = (a, n) => Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
+	let reads = 0;
+	const read: Read = (a, n) => {
+		reads++;
+		return Uint8Array.from({ length: n }, (_, i) => mem.get(a + i) ?? 0);
+	};
 	write(0x3005008, Uint8Array.of(0x2c, 0x55, 0x02, 0x02));
 	writes.length = 0;
-	const g = { safe: true, backups: 0, acks: [] as number[], writes, read, write };
+	const g = {
+		safe: true,
+		backups: 0,
+		acks: [] as number[],
+		writes,
+		read,
+		write,
+		clock: 0,
+		get reads() {
+			return reads;
+		}
+	};
 	const applier = new CampaignApplier({
 		read,
 		write,
@@ -41,6 +71,7 @@ function game(over: Partial<ApplierDeps> = {}) {
 			return Promise.resolve();
 		},
 		sendAck: (v) => g.acks.push(v),
+		now: () => g.clock,
 		recipes: RECIPES,
 		allowCandidates: false,
 		...over
@@ -203,5 +234,80 @@ describe('CampaignApplier', () => {
 		expect(readFlag(g.read, 0x820) || readFlag(g.read, 0x821)).toBe(false);
 		expect(readFlag(g.read, 0x822)).toBe(true);
 		expect(applier.state).toMatchObject({ head: 3, acked: 2, applied: 3 });
+	});
+
+	it('waits without writing until the partner reaches the gym in their story, then applies', async () => {
+		const { g, applier } = game();
+		story(g, 12);
+		applier.receive(ev(1, 'story'));
+		applier.receive(ev(2, 'a'));
+		expect(await applier.tick()).toBe('waiting');
+		expect(await applier.tick()).toBe('waiting'); // later events wait behind it
+		expect(applier.state.waiting).toEqual({ version: 1, label: 'Recipe story' });
+		expect(g.backups).toBe(0);
+		expect(readFlag(g.read, 0x820)).toBe(false);
+		story(g, 20);
+		g.clock += 5000;
+		expect(await applier.tick()).toBe('applied');
+		expect(applier.state.waiting).toBeNull();
+		expect(readVar(g.read, 0x5011)).toBe(21);
+		expect(await applier.tick()).toBe('applied'); // then 'a'
+		expect(readFlag(g.read, 0x820)).toBe(true);
+	});
+
+	it('DEV candidates do not skip the story wait', async () => {
+		const { g, applier } = game({ allowCandidates: true });
+		story(g, 0);
+		applier.receive(ev(1, 'story'));
+		expect(await applier.tick()).toBe('waiting');
+		expect(readFlag(g.read, 0x824)).toBe(false);
+	});
+
+	it('blocks a recipe with no ready check, DEV included', async () => {
+		const { g, applier } = game({ allowCandidates: true });
+		applier.receive(ev(1, 'nocheck'));
+		expect(await applier.tick()).toBe('blocked');
+		expect(applier.state.blocked).toEqual({
+			version: 1,
+			label: 'Recipe nocheck',
+			reason: 'no-ready-check'
+		});
+		expect(g.writes).toEqual([]);
+	});
+
+	it('an event whose badge is already set applies even with no ready check', async () => {
+		const { g, applier } = game();
+		writeFlag(g.read, g.write, 0x825);
+		applier.receive(ev(1, 'nocheck'));
+		expect(await applier.tick()).toBe('applied');
+		applier.saveWritten();
+		expect(g.acks).toEqual([1]);
+	});
+
+	it('re-checks a story wait only every 5 s: each check pauses the core', async () => {
+		const { g, applier } = game();
+		story(g, 12);
+		applier.receive(ev(1, 'story'));
+		expect(await applier.tick()).toBe('waiting');
+		const reads = g.reads;
+		g.clock = 4999;
+		story(g, 20);
+		expect(await applier.tick()).toBe('waiting');
+		expect(g.reads).toBe(reads);
+		g.clock = 5000;
+		expect(await applier.tick()).toBe('applied');
+	});
+
+	it('re-checks a recipe with no ready check only every 5 s', async () => {
+		const { g, applier } = game();
+		applier.receive(ev(1, 'nocheck'));
+		expect(await applier.tick()).toBe('blocked');
+		const reads = g.reads;
+		g.clock = 4999;
+		expect(await applier.tick()).toBe('blocked');
+		expect(g.reads).toBe(reads);
+		g.clock = 5000;
+		writeFlag(g.read, g.write, 0x825); // the partner beat it themselves
+		expect(await applier.tick()).toBe('applied');
 	});
 });

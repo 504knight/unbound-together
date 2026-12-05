@@ -1,9 +1,13 @@
 /**
- * Story flags and variables in the save (SaveBlock1). Layout from CFRU include/global.h
- * (struct SaveBlock1: flags[288] at 0xEE0, vars[256] at 0x1000) and include/constants/flags.h.
- * Writes are refused unless docs/research/address-verification.md records runtime evidence
- * for that part of the layout. Flags: verified (badge flags 0x820 and 0x827 light badges 1
- * and 8 on the trainer card). Vars: candidate (no runtime check yet).
+ * Story flags and variables in the save, in two regions each:
+ * - **SaveBlock1** (CFRU include/global.h: flags[288] at 0xEE0, vars[256] at 0x1000): flags
+ *   below 0x900 and vars 0x4000–0x40FF. Flags verified (badge flags 0x820 and 0x827 light
+ *   badges 1 and 8 on the trainer card); vars candidate (no runtime check yet).
+ * - **CFRU's expanded storage** (SAVE_BLOCK_EXPANSION, src/save.c): flags 0x900–0x18FF at
+ *   0x0203B174 and vars 0x5000–0x51FF at 0x0203B374, fixed addresses. Both verified: the
+ *   ROM's own lookup code and a save round trip, address-verification.md "Expanded flags
+ *   and vars".
+ * Writes are refused unless that region's layout is verified (or the DEV override is on).
  */
 import type { Read, Write } from './checks';
 import { candidate } from './symbols';
@@ -17,6 +21,35 @@ export const VARS_COUNT = 256;
 export type LayoutStatus = 'candidate' | 'verified';
 export const FLAGS_STATUS: LayoutStatus = 'verified';
 export const VARS_STATUS: LayoutStatus = 'candidate';
+
+export const EXPANDED_FLAGS = 0x0203b174;
+const EXPANDED_FLAGS_START = FLAGS_BYTES * 8; // 0x900: right after the vanilla array
+export const EXPANDED_FLAGS_END = 0x1900;
+export const EXPANDED_VARS = 0x0203b374;
+export const EXPANDED_VARS_START = 0x5000;
+export const EXPANDED_VARS_END = 0x5200;
+const EXPANDED_STATUS: LayoutStatus = 'verified';
+
+const isInt = (n: number) => Number.isInteger(n);
+const inVanillaFlags = (f: number) => isInt(f) && f >= 0 && f < EXPANDED_FLAGS_START;
+const inExpandedFlags = (f: number) =>
+	isInt(f) && f >= EXPANDED_FLAGS_START && f < EXPANDED_FLAGS_END;
+const inVanillaVars = (v: number) => isInt(v) && v >= VARS_START && v < VARS_START + VARS_COUNT;
+const inExpandedVars = (v: number) => isInt(v) && v >= EXPANDED_VARS_START && v < EXPANDED_VARS_END;
+
+/** Whether writes to this flag's region are allowed without the DEV override. */
+export function flagStatus(flag: number): LayoutStatus {
+	if (inVanillaFlags(flag)) return FLAGS_STATUS;
+	if (inExpandedFlags(flag)) return EXPANDED_STATUS;
+	throw new RangeError(`flag 0x${flag.toString(16)} out of range`);
+}
+
+/** Whether writes to this var's region are allowed without the DEV override. */
+export function varStatus(id: number): LayoutStatus {
+	if (inVanillaVars(id)) return VARS_STATUS;
+	if (inExpandedVars(id)) return EXPANDED_STATUS;
+	throw new RangeError(`var 0x${id.toString(16)} out of range`);
+}
 
 /** FLAG_BADGE01_GET … FLAG_BADGE08_GET = SYS_FLAGS (0x800) + 0x20 … (CFRU); verified for Unbound. */
 export const FLAG_BADGE = (n: number): number => 0x81f + n;
@@ -38,14 +71,16 @@ function saveBlock1(read: Read): number {
 }
 
 function flagByte(read: Read, flag: number): { address: number; bit: number } {
-	if (!Number.isInteger(flag) || flag < 0 || flag >= FLAGS_BYTES * 8)
-		throw new RangeError(`flag 0x${flag.toString(16)} out of range`);
-	return { address: saveBlock1(read) + FLAGS_OFFSET + (flag >> 3), bit: 1 << (flag & 7) };
+	const bit = 1 << (flag & 7);
+	if (inExpandedFlags(flag))
+		return { address: EXPANDED_FLAGS + ((flag - EXPANDED_FLAGS_START) >> 3), bit };
+	flagStatus(flag); // throws out of range
+	return { address: saveBlock1(read) + FLAGS_OFFSET + (flag >> 3), bit };
 }
 
 function varAddress(read: Read, id: number): number {
-	if (!Number.isInteger(id) || id < VARS_START || id >= VARS_START + VARS_COUNT)
-		throw new RangeError(`var 0x${id.toString(16)} out of range`);
+	if (inExpandedVars(id)) return EXPANDED_VARS + (id - EXPANDED_VARS_START) * 2;
+	varStatus(id); // throws out of range
 	return saveBlock1(read) + VARS_OFFSET + (id - VARS_START) * 2;
 }
 
@@ -64,8 +99,14 @@ export function readFlag(read: Read, flag: number): boolean {
 
 export function writeFlag(read: Read, write: Write, flag: number, opts?: WriteOptions): void {
 	const { address, bit } = flagByte(read, flag);
-	assertWritable('flag', FLAGS_STATUS, opts);
+	assertWritable('flag', flagStatus(flag), opts);
 	write(address, Uint8Array.of(read(address, 1)[0] | bit));
+}
+
+export function clearFlag(read: Read, write: Write, flag: number, opts?: WriteOptions): void {
+	const { address, bit } = flagByte(read, flag);
+	assertWritable('flag', flagStatus(flag), opts);
+	write(address, Uint8Array.of(read(address, 1)[0] & ~bit));
 }
 
 export function readVar(read: Read, id: number): number {
@@ -83,6 +124,6 @@ export function writeVar(
 	const address = varAddress(read, id);
 	if (!Number.isInteger(value) || value < 0 || value > 0xffff)
 		throw new RangeError(`var value ${value} out of range`);
-	assertWritable('var', VARS_STATUS, opts);
+	assertWritable('var', varStatus(id), opts);
 	write(address, Uint8Array.of(value & 0xff, value >> 8));
 }

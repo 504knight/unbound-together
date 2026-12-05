@@ -18,6 +18,7 @@
 		type CheckResult,
 		type Read
 	} from '#lib/game/checks.ts';
+	import { EXPANDED_FLAGS } from '#lib/game/flags.ts';
 	import { decodeMain } from '#lib/game/main-struct.ts';
 	import { isSafePoint } from '#lib/game/safe-point.ts';
 	import { diffProgress, type ProgressDiff } from '#lib/campaign/diff.ts';
@@ -237,17 +238,23 @@
 		}
 	}
 
-	/** Loads a fixture and copies its SaveBlock1 flags and vars into a standalone Read. */
+	/**
+	 * Loads a fixture and copies its flags and vars into a standalone Read: SaveBlock1's, and
+	 * CFRU's expanded flags and vars (0x200 + 0x400 bytes from EXPANDED_FLAGS).
+	 */
 	async function snapshot(name: string): Promise<Read> {
 		await core.loadStateBytes(await fetchFixture(name));
 		const ptrBytes = core.readBytes(candidate('gSaveBlock1').address, 4);
 		const ptr = new DataView(ptrBytes.buffer).getUint32(0, true);
 		const block = core.readBytes(ptr, 0x1200).slice();
+		const expanded = core.readBytes(EXPANDED_FLAGS, 0x600).slice();
 		const pointer = candidate('gSaveBlock1').address;
-		return (address, length) =>
-			address === pointer
-				? ptrBytes.slice(0, length)
-				: block.slice(address - ptr, address - ptr + length);
+		return (address, length) => {
+			if (address === pointer) return ptrBytes.slice(0, length);
+			const x = address - EXPANDED_FLAGS;
+			if (x >= 0 && x + length <= expanded.length) return expanded.slice(x, x + length);
+			return block.slice(address - ptr, address - ptr + length);
+		};
 	}
 
 	/** Flags set or cleared and vars changed between two fixtures (e.g. before/after a gym). */

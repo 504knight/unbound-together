@@ -44,28 +44,37 @@ Writes to temporary vars (0x8000–0x800D) are left out. They are not saved.
 
 ## What a recipe can write today
 
-- **Verified:** the badge flags.
-  - Task 6 verified the vanilla flag array, and writing 0x820 or 0x827 shows that badge on the trainer card.
-  - Each recipe is therefore only `setFlag <badge>`, with the badge as its marker.
-- **Not understood yet:**
-  - **Leader and story flags/vars: storage now located (2026-12-04).** The leader flags (0x16CD+), the other story flags (0x18D8, 0x1605, 0x16DD, 0x161A, 0x9A6, 0x93D) and story var 0x5011 live in CFRU's expanded storage. Flags 0x900–0x18FF are at 0x0203B174, and vars 0x5000–0x51FF at 0x0203B374, saved in spare sector space; verified in `address-verification.md`, "Expanded flags and vars".
-    - The recipe ops and the applier don't support these addresses yet.
-  - **Trainer flags.** Vanilla FireRed puts them at 0x500 + trainer ID. That base is not verified for Unbound.
-    - One hint: the `overworld.state` → `host-trainer.state` diff sets flag 0x504 between the two saves.
-  - **Item gifts** (`C1`). The bag layout is not verified.
+Updated 2026-12-04 (design `docs/superpowers/specs/2026-12-04-full-gym-recipes-design.md`).
+
+- **Written, in this order:** the leader flag, the story writes from the table above in script order, then the badge flag last.
+  - The badge is the recipe's marker. Written last, an interrupted apply leaves no marker, so the whole recipe runs again; every op is safe to repeat.
+  - Story var 0x5011 is written with `raiseVar`: only ever up, never moving a partner back.
+- **All in verified regions:** badge flags in vanilla `SaveBlock1`; leader and story flags and var 0x5011 in CFRU's expanded storage (`address-verification.md`, "Expanded flags and vars").
+- **Left out, with the reason in each recipe's `skipped`:**
+  - `settrainerflag`: the owner decided gym trainers stay unbeaten, so the partner can still battle them.
+  - The item gift (`C1`): backlog. The bag layout is not verified, and the TM should end up in both players' bags.
+  - Gym 8's `clearflag 0x1`: `FLAG_TEMP_1`, which vanilla FireRed clears on map load (`ClearTempFieldEventData`; not checked in Unbound).
+
+## When a recipe applies
+
+A recipe applies only once the partner has reached that gym in their own story, so no story is skipped. The applier waits, holding later events, and the panel says "Gym n: recorded when you reach it in the story".
+
+| Gym | Badge script sets 0x5011 to | Ready when 0x5011 ≥ | Evidence (static scan of `setvar`/`compare 0x5011`, 2026-12-04)                    |
+| --- | --------------------------- | ------------------- | ---------------------------------------------------------------------------------- |
+| 1   | 21                          | 20                  | `setvar 0x5011 20` at 0x09E86EAE; `compare 0x5011 20` at 0x08BA69DC                |
+| 2   | 32                          | 31                  | `setvar 0x5011 31` at 0x09E684BD and 0x09E68586; `compare 0x5011 31` at 0x09E79BF9 |
+| 3   | 41                          | 40                  | `setvar 0x5011 40` at 0x09E565E7; `compare 0x5011 40` at 0x09E561E2                |
+| 4–8 | not touched                 | not located         | 0x5011 runs 0–42 and stops after gym 3                                             |
+
+Gyms 4–8 have no ready check yet, so they never apply, DEV included. The panel says they need an app update. A partner who already holds that badge counts the event as applied.
 
 ## Why every recipe stays `candidate`
 
-A badge-only write is not the same game state as beating the gym:
+The writes and the ready values come from reading the ROM's scripts. Nothing has yet shown them in a running game:
 
-- The leader's script sees the badge and skips the battle, so the player never gets the leader flag or the item.
-- Gyms 1–3 also never set story var 0x5011, which may gate later story events.
+- No gym fixtures exist yet. A recipe becomes `verified` when a `gymN-before.state` / `gymN-after.state` pair in the probe's _Diff states_ shows the same writes as the recipe, and the partner's game continues normally after applying it.
+- The before state should also show the partner at the gym with 0x5011 at the ready value above.
+- Each ready value must be shown to mean "at the gym", not just "somewhere before it". Decode every `compare 0x5011 <ready>` site (and both `setvar 0x5011 31` sites for gym 2) to see what it gates: if it is a forced scene or a gift on the way to the gym, raising the var would skip it, and the ready value must move.
+- Gyms 4–8 also need their ready check located.
 
-Shipping badge-only recipes could therefore stall a partner's story. That would be a different gameplay experience substituted silently.
-
-The applier refuses `candidate` recipes outside DEV builds (`?recipes=candidate` in DEV only). A recipe becomes `verified` when both of these hold:
-
-1. The expanded flag/var storage is located, and the recipe's ops cover every write in its row above.
-2. A `gymN-before.state` / `gymN-after.state` pair in the probe's _Diff states_ shows the same writes, and the partner's game continues normally after applying the recipe.
-
-No gym fixtures existed when this was written.
+The applier refuses `candidate` recipes outside DEV builds (`?recipes=candidate` in DEV only).
