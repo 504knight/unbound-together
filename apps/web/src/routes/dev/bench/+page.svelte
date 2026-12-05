@@ -4,9 +4,10 @@
 	// display frame with A pressed every 30, and reports the time per step and per display frame.
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { LAB_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import { frameStats, type FrameStats } from '#lib/emulator/bench.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = LAB_ROM_NAME;
 	const EPOCH = Date.UTC(2026, 0, 1);
 	const FRAMES = 1800;
 	const A = 1;
@@ -17,6 +18,7 @@
 	let status = $state('Not started');
 	let running = $state(false);
 	let picked: Uint8Array | null = null;
+	let pickedRom: Uint8Array | null = null;
 	let result = $state<{ step: FrameStats; display: FrameStats; ua: string } | null>(null);
 
 	onMount(async () => {
@@ -27,9 +29,12 @@
 	onDestroy(() => core.dispose());
 
 	async function boot(): Promise<void> {
-		if (!core.hasRom(ROM_NAME)) {
+		if (pickedRom) {
+			await core.installRom(ROM_NAME, pickedRom);
+		} else if (!core.hasRom(ROM_NAME)) {
+			// Served only to a browser on the dev machine itself (isLocalDevRequest).
 			const res = await fetch('/__dev/rom');
-			if (!res.ok) throw new Error('No dev ROM: start vite with UT_ROM_PATH');
+			if (!res.ok) throw new Error('Pick your ROM file first');
 			await core.installRom(ROM_NAME, new Uint8Array(await res.arrayBuffer()));
 		}
 		core.start(ROM_NAME);
@@ -50,6 +55,12 @@
 		if (!res.ok)
 			throw new Error('Pick a .state file, or put trainer-battle.state in UT_FIXTURE_DIR');
 		return new Uint8Array(await res.arrayBuffer());
+	}
+
+	async function pickRom(e: Event) {
+		const file = (e.currentTarget as HTMLInputElement).files?.[0];
+		pickedRom = file ? new Uint8Array(await file.arrayBuffer()) : null;
+		status = file ? `Picked ${file.name}` : 'Ready';
 	}
 
 	async function pick(e: Event) {
@@ -99,6 +110,7 @@
 		<canvas bind:this={canvas} width="240" height="160"></canvas>
 		<p role="status">{status}</p>
 		<div class="row">
+			<label>ROM <input type="file" accept=".gba" onchange={pickRom} /></label>
 			<label>State file <input type="file" accept=".state,.ss0,.ss1" onchange={pick} /></label>
 			<button onclick={run} disabled={running}>Run bench</button>
 		</div>

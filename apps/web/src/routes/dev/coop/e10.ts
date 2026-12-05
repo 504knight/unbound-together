@@ -1,15 +1,11 @@
 /**
- * Experiment E10 (Phase 4 spike 5): show the guest's name for the battle partner without
- * writing VAR_PARTNER (a save-block var). Dev lab only. See docs/research/battle-spike.md, E10.
+ * Experiment E10 (Phase 4 spike 5): show the guest's name for the battle partner with RAM writes
+ * only, never the save block. Dev lab only. See docs/research/battle-spike.md, E10.
+ *
+ * CFRU's default VAR_PARTNER (0x5011) is NOT the partner var in Unbound: there 0x5011 is the story
+ * var (address-verification.md, gExpandedVars). Where Unbound keeps its partner is unknown.
  */
 import type { Read, Write } from '#lib/game/checks.ts';
-import { readVar } from '#lib/game/flags.ts';
-
-const VAR_PARTNER = 0x5011; // CFRU src/config.h
-export const VAR_PARTNER_BACKSPRITE = 0x5012;
-const G_TRAINERS = 0x0823eac8;
-const TRAINER_SIZE = 40;
-const TRAINER_NAME = 4; // 12 bytes, EOS-terminated
 const DISPLAYED = 0x202298c;
 const DISPLAYED_LENGTH = 0x100;
 const EOS = 0xff;
@@ -34,16 +30,12 @@ const untilEos = (b: Uint8Array) => {
 };
 
 /**
- * Names the game may print for the partner: gTrainers[VAR_PARTNER].trainerName, and the
- * host's rival name, which Unbound prints instead for its rival partner (seen: "Rival B").
+ * The name the game printed for the partner in the one battle seen: the host's rival name
+ * ("Rival B"). Other partners may print another name.
  */
 export function partnerNames(read: Read): number[][] {
-	const id = readVar(read, VAR_PARTNER);
 	const sb1 = new DataView(read(SAVE_BLOCK1_PTR, 4).buffer).getUint32(0, true);
-	return [
-		untilEos(read(G_TRAINERS + id * TRAINER_SIZE + TRAINER_NAME, 12)),
-		untilEos(read(sb1 + RIVAL_NAME, 8))
-	].filter((n) => n.length > 0);
+	return [untilEos(read(sb1 + RIVAL_NAME, 8))].filter((n) => n.length > 0);
 }
 
 const isLetter = (c: number | undefined) => c !== undefined && c >= 0xa1 && c <= 0xee;

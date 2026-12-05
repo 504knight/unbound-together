@@ -10,6 +10,7 @@
 	import { writeBack } from '#lib/coop/write-back.ts';
 	import { routeKeys } from '#lib/coop/routing.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { LAB_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import {
 		diffSnapshots,
@@ -40,7 +41,7 @@
 		UNBOUND_PARTNER_IDLE
 	} from '#lib/coop/tag-battle.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = LAB_ROM_NAME;
 	const EPOCH = Date.UTC(2026, 0, 1);
 	const enabled = import.meta.env.DEV;
 	const params = enabled ? new URLSearchParams(location.search) : new URLSearchParams();
