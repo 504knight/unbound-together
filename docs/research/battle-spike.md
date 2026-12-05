@@ -274,3 +274,34 @@ Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Poké
 - The partner's back pic is chosen from `VAR_PARTNER_BACKSPRITE` when the sprite loads, so the guest sees the host's rival sprite.
 - Not tried: writing another back pic's decompressed tiles and palette into the partner sprite's VRAM after it loads. That's RAM, not the save, but it needs the pic table and an LZ77 decoder.
 - Per the plan, slice 1 ships with the host's save's partner sprite and the guest's name patched in the text.
+
+## E11: stepped-mode speed (Phase 4 spike 6, 2026-12-05)
+
+**The bench:** `/dev/bench` (dev only).
+
+- It loads `trainer-battle.state`, or a `.state` picked on the phone.
+- It steps 1,800 frames, one per display frame, with A pressed every 30 frames.
+- It reports `frameStats` (`lib/emulator/bench.ts`, nearest-rank percentiles) for the time each `stepFrames(1)` takes, and for the time between display frames.
+
+| Device / browser | Per step: mean · p50 · p95 · over 16.7 ms    | Per display frame: mean · p50 · p95 |
+| ---------------- | -------------------------------------------- | ----------------------------------- |
+| Mac, Chrome 158  | 5.7 · 5.7 · 7.0 ms · 0                       | 16.7 · 16.7 · 18.6 ms               |
+| Mac, Safari      | not run: the browser tools only drive Chrome |                                     |
+| iPhone (owner)   | pending                                      |                                     |
+| iPhone (partner) | pending                                      |                                     |
+
+In the display column, "over 16.7 ms" (903 of 1,799) is vsync jitter around 16.67 ms, not dropped frames: the mean is 16.7.
+
+**The lab's 24 fps (E4 run 3): it didn't come back.**
+
+- Three two-window battles today ran at 60 fps with 0 ms worst wait: E7 (4,085 frames) and E9 (2,162 and 2,588 frames). They were scripted, with the host tab and the guest popup both visible.
+- Run 3 was the only manual one: the owner played both windows by keyboard and moved focus between them.
+- Likely cause (**not confirmed**): the browser slows a hidden or covered window's display callback, and the visible window waits for it in lockstep.
+- Profiling a manual run is left for the owner's two-phone test, where each phone shows only its own window.
+
+**Checkpoint (plan step 7):** waits for the phone numbers. If either phone's p95 per step is over 16.7 ms, the options are:
+
+- accept a slower battle;
+- a new core patch that runs the lockstep frames inside the emulator.
+
+That choice is the owner's.

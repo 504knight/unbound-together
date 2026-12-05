@@ -141,3 +141,12 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 | Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                                  |        |
 | Evening and night: the partner dims like your own character; at a door it disappears, and reappears dimmed after the fade |        |
 | Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards                     |        |
+
+### Stepped-mode bench (pending, Phase 4 spike 6)
+
+Open `/dev/bench` on each phone (over the LAN or Tailscale, as `remote-play.md` describes), press **Run bench**, and copy both lines here. If the phone can't reach the dev server's fixtures, pick a `.state` file first.
+
+| Phone     | Per step (mean · p50 · p95 · over 16.7 ms) | Per display frame (mean · p50 · p95) |
+| --------- | ------------------------------------------ | ------------------------------------ |
+| Yours     |                                            |                                      |
+| Partner's |                                            |                                      |
