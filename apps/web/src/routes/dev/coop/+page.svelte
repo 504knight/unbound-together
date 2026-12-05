@@ -7,6 +7,7 @@
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 	import { parseMessage, type CoopMessage } from '#lib/coop/messages.ts';
 	import { BattleSession } from '#lib/coop/battle-session.ts';
+	import { createBattleWrites, type BattleWritesReport } from '#lib/coop/battle-writes.ts';
 	import { ownerOf, packKeys, type Side as Role } from '#lib/coop/turn-lockstep.ts';
 	import { writeBack } from '#lib/coop/write-back.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
@@ -264,8 +265,8 @@
 			if (e7 && solo.loopFrame >= 0 && !session) e7.step(solo.frame);
 			if (solo.loopFrame >= 0) e8Watch(write);
 			const e10 = params.get('e10'); // lab: the guest's name to show for the partner
-			if (e10 && solo.loopFrame >= 0) {
-				const to = encodeName(e10);
+			const to = e10 ? encodeName(e10) : null;
+			if (to && solo.loopFrame >= 0) {
 				const n = partnerNames(read).reduce(
 					(k, from) => k + patchDisplayedName(read, write, from, to),
 					0
@@ -426,8 +427,10 @@
 		try {
 			await bootStepped();
 			const sha = await romSha1();
+			let expCount = 0;
 			if (me === 'guest') {
 				guestSent = await guestMons();
+				expCount = guestSent.length;
 				if (params.get('e7') === '1') {
 					// Lab: both windows read the guest's rules from the same synthetic fixture;
 					// the real flow sends them with the guest's Pokémon (design §4).
@@ -437,11 +440,31 @@
 				guestStash = await core.saveStateBytes();
 			} else if (params.get('e7') === '1') {
 				const mons = await guestMons();
+				expCount = mons.length;
 				e7 = createE7(read, write, readGuestRules(read), mons.length);
 			}
+			// ?route=, ?pick= or ?e7=1: the shipped in-battle writes (ADR 0006 writes 1-5): bank 2 routing with the
+			// guest's picks (the URL list, sent in the guest's key words), plus E7's EXP with ?e7=1.
+			if (routeParam || pickParam || e7)
+				writes = createBattleWrites({
+					read,
+					write,
+					rules: e7?.rules ?? { levelCap: null, gameClear: false },
+					guestCount: e7 ? expCount : 0,
+					guestName: null,
+					partnerName: null
+				});
 			Object.assign(globalThis, {
-				__utE7: () => ({ rules: e7?.rules, log: e7?.log ?? [] }),
-				__utE9c: () => ({ log: e9c?.log ?? [], stats: e9c?.stats() })
+				__utE7: () => ({ rules: e7?.rules, log: writes?.expLog ?? e7?.log ?? [] }),
+				__utE9c: () => ({ log: e9c?.log ?? [], stats: e9c?.stats() }),
+				__utSession: () => ({
+					phase: session?.phase,
+					error: session?.error,
+					frame: session?.frame,
+					waiting: session?.waitingForPartner,
+					writes: writesReport,
+					picksUsed
+				})
 			});
 			session = new BattleSession(me, {
 				emu: core,
@@ -454,18 +477,23 @@
 					}
 				},
 				now: () => performance.now(),
-				localWord: () => packKeys((auto ? autoMask(session?.frame ?? 0) : 0) | held, null),
-				afterFrame: () => {
-					const snap = readBattleSnapshot(read, 0);
-					let routing = false;
-					if (routeParam) {
-						e9c ??= createE9c(read, write, parsePicks(routeParam));
-						routing = e9c.step(session?.frame ?? 0);
+				localWord: () =>
+					packKeys(
+						(auto ? autoMask(session?.frame ?? 0) : 0) | held,
+						me === 'guest' ? labPick() : null
+					),
+				afterFrame: (frame, word) => {
+					if (writes) {
+						const r = writes.afterFrame(frame, word);
+						if (writesReport.needsPick && !r.needsPick) picksUsed++;
+						writesReport = r;
+					} else {
+						const snap = readBattleSnapshot(read, 0);
+						if (pickParam && !e9b) e9b = createE9b(read, write, parsePicks(pickParam));
+						const bank2 = e9b ? e9b.step(snap, frame) : 'human';
+						if (bank2 === 'human') giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
+						e7?.step(frame);
 					}
-					if (pickParam && !e9b) e9b = createE9b(read, write, parsePicks(pickParam));
-					const bank2 = e9b ? e9b.step(snap, session?.frame ?? 0) : 'human';
-					if (bank2 === 'human' && !routing) giveBank2ToHuman(snap, write, UNBOUND_PARTNER_IDLE);
-					e7?.step(session?.frame ?? 0);
 					const outcome = read(candidate('gBattleOutcome').address, 1)[0];
 					const weak = params.get('weak');
 					if (!outcome && weak) weakenBanks(read, write, weak.split(',').map(Number));
@@ -481,7 +509,12 @@
 				const m = parseMessage((e.data as { m?: unknown })?.m);
 				if (!m || typeof from !== 'string') return;
 				if (!partnerId && m.t === 'hello' && m.role !== me) partnerId = from;
-				if (from === partnerId) void onMessage(m, sha);
+				if (from === partnerId)
+					onMessage(m, sha).catch((err: unknown) => {
+						const reason = err instanceof Error ? err.message : String(err);
+						console.error('[coop-lab] message rejected:', m.t, reason);
+						session?.stop(reason);
+					});
 			};
 			addEventListener('pagehide', () => {
 				if (session?.phase === 'battling') send({ t: 'bye', reason: 'Partner window closed' });
@@ -626,6 +659,16 @@
 	addEventListener('visibilitychange', () => {
 		if (document.hidden && pendingFrame) hiddenTick.port2.postMessage(0);
 	});
+
+	let writes: ReturnType<typeof createBattleWrites> | undefined;
+	let writesReport: BattleWritesReport = { needsPick: false, pickOptions: [] };
+	let picksUsed = 0;
+	/** The guest's pick while a forced replacement waits: the URL's next, else the first option. */
+	function labPick(): number | null {
+		if (!writesReport.needsPick) return null;
+		const want = parsePicks(routeParam ?? pickParam ?? '')[picksUsed];
+		return writesReport.pickOptions.includes(want) ? want : (writesReport.pickOptions[0] ?? null);
+	}
 
 	let waitStart = 0;
 	let ticking = false;

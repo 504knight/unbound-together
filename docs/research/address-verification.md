@@ -256,6 +256,7 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | CFRU defaults: vars 0x5011 / 0x5012 | CFRU `src/config.h` only. In Unbound 0x5011 is the story var (see `gExpandedVars`), so the default doesn't hold | **wrong for Unbound**; the real source is unknown |
 | `SaveBlock1.rivalName`                   | `gSaveBlock1Ptr` (0x3005008) + 0x3A4C                         | Holds "B", the name printed as "Rival B" for the partner | **verified**                            |
 | `gTrainers[].trainerName`                | +4, 12 bytes                                                  | Trainer 0x12's name decodes and has class 0x52           | **verified** (ROM)                      |
+| Game charset used by `encodeName` (write 5) | `A`–`Z` 0xBB–0xD4, `a`–`z` 0xD5–0xEE, `0`–`9` 0xA1–0xAA, space 0x00 | Letters: "Mika" encoded this way showed as "Rival Mika" (E10), and the rival name "B" is stored as 0xBC. Digits: E7's rewritten "81" showed on screen. Space: pokefirered's charmap only | **verified** for letters and digits; space **candidate** |
 
 ## E12 additions (2026-12-05)
 

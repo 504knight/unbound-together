@@ -155,6 +155,8 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 | (d) No battery save                           | **Pass.** `exportSave()` was byte-identical before and after the solo run.                                                                                                                                                                                                                                                            |
 | (e) Lockstep with E7 on both sides            | **Pass.** 4,085 frames, 69 checkpoints matched, 0 desyncs, 60 fps. The last E7 log entries (the awards at f2749 and f3946 and the pass-1 continue at f4077) match in both windows. The guest's write-back shows EXP 1330 → 1487 and Lv10 → 11, and the host's party holds no guest Pokémon.                                           |
 
+**Rerun on the shipped code (slice 1 Task 9, 2026-12-05).** Writes 1–3 now live in `lib/coop/battle-writes.ts`. Two windows, `guestN=3&e7=1&heal=0`: won, 4,202 frames on both sides, 71 checkpoints, 0 desyncs, host party clean. Slot 3 was awarded twice, 121 → 81 each time, and the guest's write-back shows its EXP 1000 → 1162 (81 + 81). **Gap seen:** on the Exp. Share pass (pass 1) the loop continued into slot 3, but no amount was written for slots 3–5, and the guest's benched slots 4–5 gained nothing. The host's benched slot 1 gained 41 on the same pass. This is the "E7 with a real guest" item in the backlog.
+
 **Gate (plan Task 4, step 7):** no ROM patch needed so far. Still open:
 
 - the move-learn prompt;
@@ -312,6 +314,16 @@ The pick is no longer a race. In E9b the pick had to be in place before the engi
 | 4 | two windows, U-turn, `route=5,4`, `heal=0` | 3 → 5 by U-turn at f1939 on both sides. 3,157 frames, 53 checkpoints matched, guest written back. **But the host never left the battle:** bank 2 was still parked with a `0x10` (print string) waiting after the outcome, because the session ends on the outcome frame and nothing routed after it. The game's party restore never ran, and the host's party kept 3 guest Pokémon. |
 | 5 | run 4 again, after the fix (release bank 2 at the outcome) | Same frames and hashes. **Host party clean and in order, slots 3–5 unchanged**; guest written back and read back. Identical in a popup and in two tabs. |
 | 6 | two windows, two faints, `route=4,5`, `weak=2`, `heal=0` | 3 → 4 at f1843, 4 → 5 at f3881. 4,567 frames, 77 checkpoints matched, 0 desyncs. Won. Host party clean; guest HP 0, 0, 31 written back. |
+
+**Rerun on the shipped code (slice 1 Task 9, 2026-12-05).** Routing and the guest's pick now live in `lib/coop/battle-writes.ts`. The pick travels in the guest's key words (bits 16–18) and counts only on a frame the guest owns. Two windows each:
+
+| Run | Result |
+| --- | --- |
+| `route=4,5&weak=2&heal=0` | One faint (3 → 4); the battle was won at f3963 before a second. 67 checkpoints, 0 desyncs, host clean, guest HP 0, 31, 31 written back. Task 8's change of input timing made this battle play out differently from run 6. |
+| `route=4,5&e9lose=1` | Two faints, two picks, lost (outcome 2) at f4104. 69 checkpoints, 0 desyncs, host clean, guest HP 0, 0, 0 written back. |
+| U-turn, `move1=0x1BA&route=5,4&heal=0` | 3 → 5 by U-turn (slot 4 untouched, HP after 28, 31, 28). Won at f4323, 73 checkpoints, 0 desyncs, host clean. |
+
+The router's per-frame reads are now one `readBytes` of EWRAM 0x2022BC4–0x2023FEC and one of `gBattlerControllerFuncs` (`battle-frame.ts`).
 
 **Not covered:**
 
