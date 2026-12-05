@@ -25,6 +25,12 @@ This is the project's core promise. Today it exists only between two windows on 
 ## Decided by the owner
 
 - **Guest EXP from the start.** The guest's Pokémon earn EXP, level up, learn moves and evolve as they would in their own game.
+- **By the guest's own rules (owner, after the builder check).** The guest's Pokémon get exactly the EXP the guest's own game would give:
+  - no "traded Pokémon" bonus, which CFRU's `IsTradedMon` would give them in the host's game because their OT isn't the host;
+  - the guest's own level cap (`IsAffectedByHardLevelCap`, which follows that player's progress);
+  - the guest's own Exp. Share setting.
+    The host's Pokémon get what the host's game would give them in a tag battle.
+- **A healthy Pokémon stays home (owner, after the builder check).** The picker always leaves the guest at least one healthy Pokémon out of the battle, so the guest never comes home with no Pokémon able to fight. A guest with only one healthy Pokémon can't join, and the prompt says why.
 - **Only wins together are shared.** When the partner is online, talking to a gym leader offers "Fight together?". If they decline, are offline or don't answer, the host fights alone as normal, and that win is the host's only.
 - **Loss: the guest keeps their spot.** The host whites out as normal, in their own game. The guest's Pokémon come home as the battle left them (fainted), and the guest stays where they were with no money lost.
 - **Shared host bag.** Items used by either player come from the host's bag, which is what the engine already does. The battle banner says so.
@@ -41,10 +47,14 @@ This is the project's core promise. Today it exists only between two windows on 
 - **Host:** whoever talks to the leader.
 - **The guest can be anywhere in their own game.** No proximity or story requirement: their badge comes through the gym recipe, which waits until they reach that gym in their story.
 - **Host's 3 Pokémon:** the first 3 in party order; the host arranges them in the game menu beforehand.
-- **Guest's 3 Pokémon:** chosen in a picker, from 1 to 3.
+- **Guest's 3 Pokémon:** chosen in a picker, from 1 to 3, always leaving one healthy Pokémon at home (owner).
 - **Difficulty:** the host's game settings, since it's the host's game.
 - **Turn banner:** the lab's "Your turn / Waiting for…" banner, now also naming whose bag is in use.
 - **Disconnects:** after a grace period without the partner, the battle is called off. Both games return to just before it, and nothing counts.
+- **The guest's badge:** the slice's own test fight produces the gym 1 before and after states, and the slice includes using them to verify the gym 1 recipe. The guest's badge then really arrives outside dev builds. Gyms 2–8 stay `candidate`: 2–3 need their own fixtures, and 4–8 their ready checks.
+- **No rollback after the outcome.** Once `gBattleOutcome` is set, the host's game is the host's own: it is never rolled back. If the server can't confirm the result (`FAILED`, or the guest gone before reporting), the battle counts as the host's solo battle: nothing shared, and the guest writes nothing back. Only a disconnect or mismatch before the outcome rolls the host back to its pre-conversion state. This avoids undoing a battery save the host may make right after.
+- **Speed checkpoint:** if spike 6 shows the iPhones can't run stepped battles at about full speed, the measurements go to the owner with the choice (accept a slower battle, or a new emulator patch that runs lockstep frames inside the core) before either is built.
+- **Prize money:** the host gets it, as in any tag battle; the guest gets none.
 - **Guest name and back sprite in battle:** a spike looks for a safe way. If none is found, slice 1 shows whatever partner the host's save names, and the fix moves to a later slice.
 
 ## Goals, non-goals, anti-goals
@@ -99,14 +109,15 @@ host talks to a gym leader
      └ partner online ──▶ host's emulator pauses; server: BattleRequest
           guest sees "<host> wants to fight Leader X together — Join / Not now"
           ├ decline / 30 s timeout ──▶ host resumes solo
-          └ join ──▶ guest picks 1–3 Pokémon ──▶ BattlePrepare (their structs)
+          └ join (at the guest's next safe point) ──▶ guest picks 1–3 Pokémon, one healthy stays home
+               ──▶ BattlePrepare (their structs, plus the guest's level cap and Exp. Share setting)
                host validates the structs, converts (DOUBLE|INGAME_PARTNER), injects slots 3–5,
                runs to the first frame bank 2 is handed over, saves state ──▶ BattleStart{state}
                guest saves its own state (the stash), loads the host's, sets the same clock
                ── turn-aware lockstep until gBattleOutcome ≠ 0 ──
                both read slots 3–5 + outcome at that frame ──▶ BattleResult (each)
                server compares ──▶ COMPLETED / FAILED
-               host: continues in its own game (badge script on a win, whiteout on a loss)
+               host: continues in its own game (badge script on a win, whiteout on a loss); never rolled back from here
                guest: restores the stash, writes back its Pokémon (win or loss), handles evolution
                server, on a COMPLETED win: campaign event gym-N for the room
 ```
@@ -144,7 +155,8 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
 - **Relay.**
   - Inputs and checksums go only between the two players of that battle.
   - The server keeps the battle's full input log and checksums in memory until the battle ends. Run-length keys are small; even the lab's 88,021-frame manual battle is a few KB.
-  - A phone that reconnects within the grace period (existing `SessionResume` with replay) resumes from its last frame.
+  - A phone that reconnects within the grace period resumes from its last frame. The server replays the battle from its own log: `SessionResume`'s replay buffer (256 messages) is too short for a battle.
+  - The start state is larger than one WebSocket message (64 KiB limit), so `BattleStart` is sent in chunks with a total size and hash, which the guest checks before loading.
 - **Validation: never trust a client.**
   - Messages must match the battle's state and the sender's role, within the size limits (the start state's known size, 1–3 Pokémon structs of the known length).
   - Inputs must be contiguous and come from the owner whose frames they are. The server can't compute owners, but each frame may be sent by only one side, and both phones' replays catch a lie through the checksums.
@@ -168,10 +180,10 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - The host's emulator stops at that frame while the request is open.
   - The host sees "Waiting for <partner>… (Fight alone)", and can choose to fight alone at any time.
 - **Guest prompt and picker.**
-  - The prompt appears wherever the guest is.
+  - The prompt appears wherever the guest is. Join takes effect at the guest's next safe point (`isSafePoint`), so the stash is never taken mid-script.
   - Join stashes the guest's game first: a save state in memory, plus a backup in the existing backup ring.
   - The guest then picks 1–3 healthy Pokémon from their party.
-- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM.
+- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM. Also the guest's level cap and Exp. Share setting: in range, and used only for the guest's slots.
 - **During the battle:**
   - the turn banner;
   - "Items come from <host>'s bag";
@@ -181,14 +193,15 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - Both phones read slots 3–5 and `gBattleOutcome` on the first frame the outcome is non-zero, as the lab does. The guest phone stops there.
   - **The host continues** in its own game. Before the engine's post-battle evolution check, the host clears bits 3–5 of `gLeveledUpInBattle`, so that a guest Pokémon's level-up can't evolve the host's own restored slot 3–5 Pokémon. This is a host-only write after the guest has stopped, so it can't desync. The address is unverified today: the builder verifies it.
   - **The guest,** after `COMPLETED`: restores the stash, writes back its Pokémon with the existing personality + OT ID matching (whole structs, so EXP, level, moves and HP come along), then handles evolution (§5).
-  - **After `FAILED` or `DISCONNECTED`:** the guest restores the stash and writes nothing. The host restores its own pre-conversion state.
+  - **After `FAILED` or `DISCONNECTED`:** the guest restores the stash and writes nothing. The host restores its pre-conversion state only if the battle hadn't reached its outcome; after the outcome it keeps its own result as a solo battle.
 - **Safe-point rules (ADR 0005):** everything that decides or writes uses `readBytes`, and nothing cosmetic runs during the battle.
 
 ### 5. Research spikes, done first
 
 Each spike ends with evidence rows in `address-verification.md` or `battle-spike.md`, or a written fallback.
 
-1. **Guest EXP (owner: from the start).**
+1. **Guest EXP (owner: from the start, by the guest's own rules).**
+   - For slots 3–5 the amounts must follow the guest's rules (see "Decided by the owner"): no trade bonus, the guest's level cap, and the guest's Exp. Share setting. The host's own Pokémon must get the same EXP as in a tag battle without the change; a test compares against a recorded tag battle.
    - Make CFRU's EXP loop also serve slots 3–5 under `INGAME_PARTNER` (`src/exp.c` `GetExp_PrepareLoop`, which stops at `PARTY_SIZE / 2`). The guest's Pokémon must count as participants, and the engine's level-up message and move-learn prompt must go to the guest's keys.
    - **First try memory writes only,** e.g. keeping the loop's state going past slot 2: the same kind of sticky write as the bank 2 hand-over.
    - **If that fails:** a minimal code patch applied in the browser to the user's ROM. That needs an ADR and the owner's agreement before it is built.
@@ -233,9 +246,9 @@ New messages in `packages/protocol/proto/unbound/v1/battle.proto`, all reliable 
 
 ## Exit criteria for the slice
 
-- **Over Tailscale, owner and brother on different networks:** one gym leader beaten together; 0 desyncs; both games correct afterwards.
+- **Over Tailscale, owner and brother on different networks:** gym 1's leader beaten together; 0 desyncs; both games correct afterwards.
   - Host: badge from its own script.
-  - Guest: Pokémon with their new EXP and levels; badge arriving through the recipe.
-- **A loss:** the host whites out; the guest's Pokémon come home fainted, and the guest stays put.
+  - Guest: Pokémon with their new EXP (by the guest's rules) and levels; badge arriving through the gym 1 recipe, verified with this fight's before and after states, in a production build.
+- **A loss:** the host whites out; the guest's Pokémon come home fainted, the guest stays put, and still has the healthy Pokémon it left home.
 - **A disconnect past the grace period:** both games back to just before the battle, nothing recorded.
 - **Checksums:** a forced mismatch (dev flag) is caught by both phones and the server.
