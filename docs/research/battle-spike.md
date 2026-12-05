@@ -103,8 +103,7 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
 
 ## Still open
 
-- **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
-- **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
+- ~~A host with 4–6 Pokémon~~ and ~~a guest with 2–3 Pokémon~~: see E9.
 - **Bag policy.** Items used by the guest come from the host's bag.
 
 ## Final-review fixes (2026-12-04)
@@ -229,3 +228,24 @@ The target species comes from Unbound's evolution table, 0x099F3A7A (16 entries 
 - A move learned on evolution, and Shedinja. Both happen inside the scene in the guest's own game, but neither was seen.
 - Which slots to evolve. The guest knows from its own level-ups (E7 sees each one); the host's bit 3 is gone by the end, so it can't be read from the host.
 - Lab side effect: the save test stored the lab's battery save in this browser's storage for `localhost:5173` under `unbound.gba`. Files on disk weren't touched.
+
+## E9: party edge cases (Phase 4 spike 4, 2026-12-05)
+
+None of this task's fixtures exist yet (`host-six-trainer.state`, `guest-three`, `loss-trainer.state`, `gym1-before.state`). Each step used a lab stand-in, named below. Lab code: `routes/dev/coop/e9.ts`.
+
+| Step                                          | Stand-in                                                                                              | Result                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A host with 4–6 Pokémon                    | `?hostSix=1`: copies of the host's two Pokémon fill slots 2–5 (count 6), on `host-trainer.state`      | **Pass** (two windows, 2,588 frames, 44 checkpoints, 0 desyncs, battle won). The host's 6 are back in their original order. Slots 3–5 are byte-identical to before the battle. No guest personality is left, and the party count is 6.                                                                                                                                                                                              |
+| 2a. A guest with 3 Pokémon: write-back        | `?guestN=3`: the synthetic guest plus two copies with new personalities, in the guest's own party too | **Pass.** All 3 written back and read back. A first run had the copies only in what the guest sent; write-back refused them ("no matching party slot"), which is the intended refusal.                                                                                                                                                                                                                                              |
+| 2b. Switching from bank 2's menu              | solo tag, `?guestN=3`                                                                                 | **Partly seen.** "Pokémon" on bank 2's menu swapped slot 3 → 4 ("Rival B withdrew Snorunt!"), but the party-menu screens weren't captured. Needs a recheck with `guest-three`.                                                                                                                                                                                                                                                      |
+| 2c. **Replacing the guest's fainted Pokémon** | solo tag, `?guestN=3&weak=2` (bank 2 held at 1 HP)                                                    | **Fails with bank 2 handed to the human.** The replacement menu runs on bank 2's player controller (`gBattleExecBuffer` = 0b100), so the guest's keys get it. But choosing slot 4 or 5 says "You can't switch B's Pokémon with one of yours!", and B can't cancel: **a softlock.** With bank 2 left on Unbound's partner controller, the AI picked the replacement itself (`gBattlerPartyIndexes[2]` 3 → 5) and the battle went on. |
+| 3. A loss                                     | `?e9lose=1`: the host's bench starts fainted, and banks 0 and 2 are held at 1 HP                      | **Pass** (two windows, 2,162 frames, 36 checkpoints, 0 desyncs). `gBattleOutcome` = **2**, and both windows extracted identical slots 3–5. The host whited out normally: back home, Gible healed to 36 HP, `CB2_Overworld`, no guest personality in slots 0–5. The guest's fainted Pokémon (HP 0) was accepted and written back.                                                                                                    |
+| 4. Gym 1 leader                               | ROM only                                                                                              | **Static pass; runtime still to do.** Mirskle's four IDs (0x006, 0x2CF, 0x2D0, 0x2D1) are all marked double with 3, 2, 4 and 4 Pokémon. CFRU strips the tag bits only when the enemy has ≤1 viable Pokémon (`build_pokemon.c:443`), so gym 1 can be a two-on-two. Needs `gym1-before.state` for the runtime check, and to see the second `trainerbattle 0x0F` site.                                                                 |
+
+**Decision for the owner (from 2c):** when the guest's active Pokémon faints and it has another, who picks the replacement?
+
+- **(a) Unbound's partner AI picks.** Hand bank 2 back to the partner controller for the replacement only. Works now, with no new writes, but the guest has no say.
+- **(b) The guest picks from their own screen.** The co-op layer writes the chosen slot as bank 2's answer. More memory writes, not yet tried.
+- **(c) Patch the party menu's ownership check.** That's a ROM change, so it needs an ADR.
+
+Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Pokémon.

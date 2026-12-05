@@ -217,3 +217,13 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | Evolution table                                        | 0x099F3A7A (ROM), 16 × 8 bytes per species                     | Gible → Gabite at 24 and Gabite → Garchomp at 48 sit 0x80 bytes apart. The base is referenced from 0x08042F6C (`GetEvolutionTargetSpecies`)                                                     | **verified** (ROM), level method only |
 | Species names                                          | 0x0966A98C (ROM), 11 bytes each                                | "Bulbasaur" at index 1; Gible 496, Gabite 497 and Snorunt 346 match the party species read at runtime                                                                                           | **verified**                          |
 | `gObjectEvents` / `gPlayerAvatar`                      | 0x2036E38 (0x24 each, coords +0x10) / 0x2037078 (+5 object id) | pokefirered symbols. The coordinates changed by the expected tiles when walking                                                                                                                 | candidate, consistent at runtime      |
+
+### E9 additions (2026-12-05)
+
+| What                                      | Address              | Evidence                                                                                                  | Status                          |
+| ----------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `gBattlerPartyIndexes`                    | 0x2023BCE, u16 × 4   | Bank 2 went 3 → 4 on a switch and 3 → 5 on the AI's replacement; bank 0 went 0 → 1 when the host switched | **verified**                    |
+| `gBattleOutcome`                          | 0x2023E8A            | 1 for a win, 2 for a loss (E9 step 3)                                                                     | **verified** (values)           |
+| `gTrainers[].doubleBattle` / `.partySize` | +24 (u32) / +32 (u8) | Gym leader rows read as double with 2–4 Pokémon for gym 1; Kelly's row gives her 2 Pokémon as fought      | **verified** (ROM + one battle) |
+| `gBattleMons[].hp`                        | +0x28                | Writing 1 dropped the battler to 1 HP and it fainted on the next hit                                      | **verified**                    |
+| Party `hp`                                | +0x56                | Writing 0 before the battle made the bench count as fainted                                               | **verified**                    |

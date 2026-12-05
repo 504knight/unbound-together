@@ -16,7 +16,7 @@
 		readBattleSnapshot,
 		type BattleSnapshot
 	} from '#lib/game/battle-state.ts';
-	import { BATTLE_MON_SIZE, candidate, codeAnchor } from '#lib/game/symbols.ts';
+	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
 	import { createE7, primeLevelUp, readGuestRules } from './e7.ts';
 	import {
@@ -28,6 +28,7 @@
 		speciesAt,
 		triggerEvolution
 	} from './e8.ts';
+	import { cloneGuest, faintHostBench, plantHostSix, weakenBanks } from './e9.ts';
 	import {
 		armTagConversion,
 		checkGuestFighting,
@@ -164,7 +165,12 @@
 			const m = core.readBytes(partyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE);
 			if (decodePartyMon(m)) mons.push(m);
 		}
-		return mons;
+		const n = Number(params.get('guestN') ?? 0);
+		if (n === 0) return mons;
+		// The clones join the guest's own party too, so write-back can match them.
+		const clones = cloneGuest(mons[0], n);
+		clones.forEach((m, i) => core.writeBytes(partyAddress + i * PARTY_MON_SIZE, m));
+		return clones;
 	}
 
 	/**
@@ -231,15 +237,9 @@
 			clearGuestLevelUps(read, write);
 			solo.log.push(`f${solo.frame}: cleared bits 3-5`);
 		}
-		if (params.get('e8easy') === '1' && !outcome) {
-			// Lab only: the enemies (banks 1 and 3) drop to 1 HP, so the battle is won quickly.
-			for (const bank of [1, 3]) {
-				const at = candidate('gBattleMons').address + bank * BATTLE_MON_SIZE;
-				const b = read(at, BATTLE_MON_SIZE);
-				const hp = b[0x28] | (b[0x29] << 8);
-				if (b[0] | b[1] && hp > 1) write(at + 0x28, Uint8Array.of(1, 0));
-			}
-		}
+		if (params.get('e8easy') === '1' && !outcome) weakenBanks(read, write, [1, 3]);
+		const weak = params.get('weak'); // lab: e.g. ?weak=2 keeps bank 2 at 1 HP
+		if (weak && !outcome) weakenBanks(read, write, weak.split(',').map(Number));
 		const cb2 = callback2(read);
 		if (cb2 !== e8Cb2) solo.log.push(`f${solo.frame}: callback2 ${(e8Cb2 = cb2).toString(16)}`);
 	}
@@ -332,6 +332,7 @@
 	/** Each side's own pre-battle state: what a stopped or refused battle restores. */
 	let guestStash: Uint8Array | undefined;
 	let hostPreBattle: Uint8Array | undefined;
+	let hostBefore: Uint8Array[] = [];
 	let monsSent = false;
 	let setupStarted = false;
 	let guestSent: Uint8Array[] = [];
@@ -384,6 +385,9 @@
 				afterFrame: () => {
 					giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE);
 					e7?.step(session?.frame ?? 0);
+					const outcome = read(candidate('gBattleOutcome').address, 1)[0];
+					if (!outcome && params.get('e9lose') === '1') weakenBanks(read, write, [0, 2]);
+					if (!outcome && params.get('e8easy') === '1') weakenBanks(read, write, [1, 3]);
 				}
 			});
 			channel = new BroadcastChannel('ut-coop-lab');
@@ -452,6 +456,9 @@
 		status = 'Setting up the tag battle…';
 		solo.mons = mons;
 		await loadState(await fixture('host-trainer.state'));
+		if (params.get('hostSix') === '1') plantHostSix(read, write);
+		if (params.get('e9lose') === '1') faintHostBench(read, write);
+		hostBefore = readSlots(read, 0, 6);
 		hostPreBattle = await core.saveStateBytes();
 		armTagConversion(write);
 		for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
@@ -542,6 +549,7 @@
 	/** Host: back to the overworld; the party must hold no guest Pokémon. */
 	async function finishHost() {
 		const guests = new Set(solo.mons.map(personality));
+		const outcome = read(candidate('gBattleOutcome').address, 1)[0];
 		for (let i = 0; i < 1200; i++) {
 			core.setKeys(i % 60 < 2 ? keysToMask(['A']) : 0);
 			await core.stepFrames(1);
@@ -557,7 +565,11 @@
 			worstWaitMs: Math.round(stats.worstWaitMs),
 			fps: Math.round((session!.endFrame / (stats.endedAt - stats.startedAt)) * 1000),
 			partyCount: core.readBytes(candidate('gPlayerPartyCount').address, 1)[0],
-			guestStructsLeftInHostParty: leaked
+			guestStructsLeftInHostParty: leaked,
+			outcome,
+			// E9: the host's own Pokémon in their original order; slots 3-5 never fought.
+			hostOrderKept: party.every((m, i) => personality(m) === personality(hostBefore[i])),
+			hostSlots3to5Unchanged: [3, 4, 5].map((i) => hexOf(party[i]) === hexOf(hostBefore[i]))
 		});
 		status =
 			leaked === 0
@@ -641,7 +653,7 @@
 	}
 
 	function openGuest() {
-		const e7Params = ['e7', 'e7lvl']
+		const e7Params = ['e7', 'e7lvl', 'e8easy', 'e9lose', 'guestN']
 			.map((k) => (params.get(k) ? `&${k}=${params.get(k)}` : ''))
 			.join('');
 		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}${e7Params}`;
