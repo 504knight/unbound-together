@@ -2,8 +2,8 @@ package db_test
 
 import (
 	"context"
-	"os"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"

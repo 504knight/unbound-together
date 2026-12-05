@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/proto"
 
+	"unbound-together/server/internal/battle"
 	"unbound-together/server/internal/campaign"
 	"unbound-together/server/internal/db/dbtest"
 	pb "unbound-together/server/internal/pb/unbound/v1"
@@ -43,10 +44,16 @@ func serve(t *testing.T, pool *pgxpool.Pool) string {
 }
 
 func serveGateway(t *testing.T, pool *pgxpool.Pool) (string, *Gateway) {
+	return serveGatewayAt(t, pool, time.Now)
+}
+
+// serveGatewayAt runs the gateway on a clock the test can move (sessions and rooms keep real time).
+func serveGatewayAt(t *testing.T, pool *pgxpool.Pool, now func() time.Time) (string, *Gateway) {
 	t.Helper()
 	sessions := session.NewStore(time.Now)
 	rooms := room.New(pool, time.Now, rand.Reader)
-	g := New(slog.New(slog.NewTextHandler(io.Discard, nil)), users.NewStore(pool), sessions, rooms, campaign.NewLog(pool), time.Now, nil)
+	g := New(slog.New(slog.NewTextHandler(io.Discard, nil)), users.NewStore(pool), sessions, rooms, campaign.NewLog(pool),
+		battle.NewStore(pool), now, nil)
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http"), g
