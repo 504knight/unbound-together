@@ -6,7 +6,7 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 - [ ] **Save-block pointers are only range-checked.** `gSaveBlock1`/`gSaveBlock2` are marked verified in `docs/research/address-verification.md` and the roadmap, but the check only confirms that each pointer lands in EWRAM. Either check the target contents or relabel them "partially verified". Do this before Phase 3 reads saves through them. When code starts reading through them, follow the pointer on every read and never cache it.
 - [ ] **The production build ships a stub `/dev/probe` page.** `apps/web/src/routes/dev/probe/+page.svelte` runs no probe code outside `vite dev`, but the route still exists. Add a `+page.ts` that throws `error(404)` when not in dev, and check that the built chunk contains no probe logic.
-- [ ] **The probe's keyboard stays live while stepped.** A key press during *Run checks* or *Run replay* reaches the game and can break determinism. Ignore input while stepped mode is on.
+- [ ] **The probe's keyboard stays live while stepped.** A key press during _Run checks_ or _Run replay_ reaches the game and can break determinism. Ignore input while stepped mode is on.
 - [ ] **`readBytes(addr, 0)` with no game running returns an empty array instead of throwing.** See `apps/web/src/lib/emulator/mgba.ts`.
 - [ ] **Duplicate doc comment on `setRtcFakeEpoch`** in `apps/web/src/lib/emulator/types.ts`. The first one is stale.
 - [ ] **The `pre.js` bindings call `cwrap` on every call** (patches 0001–0004). Cache the wrapper the way upstream's `saveStateSlot` does. This matters once lockstep calls them every frame.
@@ -39,11 +39,11 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From the partner sprite (2026-12-04)
 
-- [ ] **Tint the partner at night.** The partner is drawn untinted, so in the evening and at night it is brighter than the scene. Comparing the local player's unfaded and hardware palettes gives the scene's tint (ADR 0003), which could be applied to the partner.
-- [ ] **Layering.** The sprite draws above roofs, tall grass and text boxes, as the marker did. Hiding it while a text box or menu is open would need a reliable signal; `sScriptContext2Enabled` is one candidate.
+- [x] **Tint the partner at night.** The partner now takes the scene's tint (ADR 0003). Screen fades combined with the night tint, and weather, are unit-tested only: check a rainy route at night when a fixture exists.
+- [ ] **Pixel layering (lower priority).** The partner is now hidden during conversations, menus, scenes and battles (`isSafePoint`). It still draws above roofs, treetops and tall grass. Drawing it under them would mean copying the console's layer order, using the BG control registers (I/O, not yet in the patch 0006 memory map).
 - [ ] **Other hair styles, bikes and surfing are unobserved.** A customised girl and boy passed on the phones (2026-12-04). If a look's frames are built in RAM, the sender falls back to the marker; check a bike and surfing on the phones.
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
-- [ ] **Bike and surf animation.** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables weren't observed on the fixture (ADR 0004).
+- [ ] **Bike and surf animation (next, its own design and plan).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables weren't observed on the fixture (ADR 0004).
 
 ## Open questions
 

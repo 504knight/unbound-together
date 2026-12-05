@@ -8,6 +8,7 @@
 	import { partnerScreenPos } from '#lib/coop/presence.ts';
 	import type { RoomController } from '#lib/coop/room.svelte.ts';
 	import { CameraTracker } from '#lib/game/camera.ts';
+	import { applyTints, type Tint } from '#lib/game/scene-tint.ts';
 	import type { PlayerState } from '#lib/game/player-state.ts';
 	import { walkFrame } from '#lib/game/walk-cycle.ts';
 	import { spriteFrames } from '#lib/ui/sprite-frames.ts';
@@ -16,15 +17,18 @@
 		room: RoomController;
 		/** The local player's state, or null when it can't be read (not playing). */
 		readSelf: () => PlayerState | null;
-		/** True while the game shows a battle rather than the overworld. */
-		inBattle: () => boolean;
+		/** True while the game isn't showing the plain overworld: a battle, a menu, a
+		 * conversation or a scene. */
+		hidden: () => boolean;
+		/** Follows the scene's tint (screen fade, then time of day); call once per frame. */
+		tint: () => readonly Tint[];
 		/** Reads this player's emulator memory (bus addresses): the camera, and the ROM the
 		 * partner's sprite comes from. */
 		readMemory: (address: number, length: number) => Uint8Array;
 		/** The emulator's frame counter: tells a new game frame from a second read of one. */
 		emulatorFrame: () => number;
 	}
-	let { room, readSelf, inBattle, readMemory, emulatorFrame }: Props = $props();
+	let { room, readSelf, hidden, tint, readMemory, emulatorFrame }: Props = $props();
 
 	const SCALE = 4;
 	const COLOR = '#5ec8e5';
@@ -44,6 +48,8 @@
 		ctx.clearRect(0, 0, 240, 160);
 		const self = readSelf();
 		room.publish(self, frame++);
+		// Every frame, drawn or not, so the tint is current when the partner reappears.
+		const tints = tint();
 		// Where the camera is, mid-step included, so the partner stays on its tile while the
 		// local player walks or runs. Read every frame, partner or not, so it stays current.
 		const me = self && camera.at(rom, self, emulatorFrame());
@@ -59,13 +65,15 @@
 			return;
 		}
 		hud = '';
-		if (inBattle()) return;
+		if (hidden()) return;
 		const cx = pos.x + 8;
 		const cy = pos.y + 8;
 		const sent = room.partnerSprite();
 		// Walking and running animate here from the ROM; anything else shows the sender's frame.
 		const own = sent && walkFrame(rom, sent, partner);
-		const ref = sent && own ? { ...sent, ...own } : sent;
+		const look = sent && own ? { ...sent, ...own } : sent;
+		// Tinted like the scene; the frame cache is keyed by colour, so a steady tint decodes once.
+		const ref = look && { ...look, colors: applyTints(look.colors, tints) };
 		const sprite = ref && spriteImage(ref);
 		if (ref && sprite) {
 			// Bottom centre of the sprite on the bottom centre of the partner's tile, as the game
