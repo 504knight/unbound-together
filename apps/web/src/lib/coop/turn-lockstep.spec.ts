@@ -103,4 +103,20 @@ describe('turn lockstep', () => {
 		ls.advance();
 		expect(ls.backlog).toBe(2);
 	});
+
+	it('nextRemote: the first partner frame not received yet, never behind my own frame', () => {
+		const ls = new TurnLockstep('host', 0);
+		expect(ls.nextRemote).toBe(0);
+		ls.addRemote(0, [1, 2, 3]);
+		expect(ls.nextRemote).toBe(3);
+		ls.remoteWord();
+		ls.advance();
+		ls.remoteWord();
+		ls.advance();
+		ls.remoteWord();
+		ls.advance();
+		ls.playLocal(0);
+		ls.advance();
+		expect(ls.nextRemote).toBe(4);
+	});
 });

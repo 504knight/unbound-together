@@ -65,6 +65,11 @@ export class TurnLockstep {
 		return this.#remote.size;
 	}
 
+	/** The first partner frame not received yet (what to ask for after a reconnect). */
+	get nextRemote(): number {
+		return Math.max(this.#frame, this.#remoteHigh + 1);
+	}
+
 	/** Frame `frame` is mine: record my word, return it to run. */
 	playLocal(word: number): number {
 		const f = this.#frame;

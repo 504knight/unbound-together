@@ -73,6 +73,16 @@ export class BattleSession {
 		return this.#waiting;
 	}
 
+	/** Partner frames received and not yet run. */
+	get backlog(): number {
+		return this.#lockstep.backlog;
+	}
+
+	/** The first partner frame not received yet: BattleResume's next_frame after a reconnect. */
+	get nextRemoteFrame(): number {
+		return this.#lockstep.nextRemote;
+	}
+
 	/** Partner inputs; kept even before begin(), since the host starts as soon as it sends the state. */
 	receiveInput(firstFrame: number, words: number[]): void {
 		if (this.phase === 'stopped' || this.phase === 'ended') return;
