@@ -70,7 +70,23 @@ Known small issues that were deliberately deferred. Each line says where the iss
 
 ## From the slice 1 desktop run (2026-12-05)
 
-- [ ] **Tell a reloaded guest its battle was called off.** A guest that reloads mid-battle starts from its own save, which is right, but sees no message (`battle-spike.md`, "Slice 1 desktop run").
+- [ ] **Resume a battle after a short drop.** A player who reconnects within the 25 s grace should resume from its last frame; today the battle usually ends instead (both games go back to before it). Three causes, from the slice 1 final review:
+  - the partner's live inputs reach the reconnected client before the replay it asked for, so the replay "goes backwards" or leaves a gap;
+  - a phone's own words lost on a half-open socket are never resent (BattleResume only asks for the partner's);
+  - words queued while offline go out in one burst past the server's 240-message limit.
+
+  Fix: keep played words; answer BattleResume with the sender's own last frame so it resends from there; let lockstep fill gaps and accept matching overlaps; merge queued batches.
+
+- [ ] **Give the host its real clock back after a co-op battle.** After the battle the host keeps the battle's fake-epoch clock until the page reloads. It reads the right time at the start, but stops while the game is paused or in the background. Needs a core patch that returns the RTC to its normal source.
+- [ ] **Slice 1 review minors** (2026-12-05), each small:
+  - the guest's name for its trainer card comes from the room on the host and may come from local storage on the guest (a mismatch would desync); send the name bytes with the start, and treat an empty name as none;
+  - a refused BattleRequest shows nothing, so the host waits until "Fight alone"; two players talking to leaders at once can cancel the first battle as "reloaded";
+  - "Pause game", "Import save" and "Restore" aren't disabled during a battle;
+  - a draw or a forfeit writes the guest's Pokémon back but says "back to just before";
+  - the host's check of the guest's Pokémon doesn't refuse eggs (the picker does);
+  - the host waits frozen on the outcome frame for up to 30 s for the result;
+  - pending guest evolutions block the host's detection until a safe point;
+  - the server saves battle rows and campaign events while holding the battle lock.
 - [ ] **Name the opponent in the prompt.** The host and guest prompts say "the gym leader"; once gym leaders are verified, name them (Mirskle for gym 1).
 
 ## Waiting on the owner: test later (2026-12-05)

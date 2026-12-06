@@ -68,6 +68,8 @@ export interface BattleClientDeps {
 	me: () => { userId: string; name: string };
 	partner: () => { userId: string; name: string; online: boolean } | null;
 	now(): number;
+	/** Wall-clock milliseconds for the battle's game clock (default `Date.now`). */
+	wallNow?: () => number;
 	/** The keys this player holds now (touch and keyboard), as a GBA_BUTTONS mask. */
 	keys(): number;
 	/** Keeps a copy of the guest's battery save before the battle (`addBackup`). */
@@ -102,7 +104,10 @@ const SETUP_FRAMES = 3000;
 const LOAD_FRAMES = 600;
 const CATCH_UP_BEHIND = 8;
 const WIN = 1;
-const NOT_COUNTED = 'The battle was called off. Your game is back to just before it.';
+const BACK = 'Your game is back to just before it.';
+const NOT_COUNTED = `The battle was called off. ${BACK}`;
+/** mGBA's fake-epoch clock reads epoch + frameCounter × (cycles per frame / clock rate). */
+const FRAME_MS = (280896 * 1000) / 16777216;
 const ENDED_TEXT: Record<number, string> = {
 	1: 'Won together!',
 	2: 'Lost. Your Pokémon are home.'
@@ -125,7 +130,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export class BattleClient {
 	ui: BattleUi = $state({ kind: 'none' });
 
-	#mode: Mode = 'idle';
+	#mode: Mode = $state('idle');
 	#role: Side | null = null;
 	#battleId = '';
 	#trainerId = 0;
@@ -139,6 +144,15 @@ export class BattleClient {
 	#rules: GuestExpRules | null = null;
 	#assembler: StartAssembler | null = null;
 	#session: BattleSession | null = null;
+	/** Guest: partner inputs and checksums that arrive while the start is still loading. */
+	#early: ({ input: [number, number[]] } | { sum: [number, Uint8Array] })[] = [];
+	/** Guest: start chunks being checked, and whether the server already said ACTIVE. */
+	#adding = 0;
+	#activeSeen = false;
+	/** A final status arrived; its ending waits in the queue. Nothing may move the battle on meanwhile. */
+	#closing = false;
+	/** Every emulator change during a battle runs here, one at a time: MgbaCore refuses a load mid-step. */
+	#queue: Promise<void> = Promise.resolve();
 	#writes: ReturnType<typeof createBattleWrites> | null = null;
 	#report: BattleWritesReport = { needsPick: false, pickOptions: [] };
 	#switchPick: number | null = null;
@@ -166,6 +180,12 @@ export class BattleClient {
 					nextFrame: session.nextRemoteFrame
 				});
 		});
+	}
+
+	#serial(fn: () => Promise<void>): Promise<void> {
+		const run = this.#queue.then(fn);
+		this.#queue = run.catch(() => {});
+		return run;
 	}
 
 	/** No battle in progress or being offered: other features may write to memory. */
@@ -325,14 +345,14 @@ export class BattleClient {
 			this.#party = readSlots(read, 0, 6);
 			this.#rules = readGuestRules(read);
 		} catch (e) {
-			if (this.#battleId !== id) return; // called off meanwhile; #finish already let go
+			if (this.#battleId !== id || this.#closing) return; // called off meanwhile; the queued #finish lets go
 			this.#send('battleDecline', { battleId: this.#battleId });
 			this.#release();
 			this.#clear();
 			this.ui = { kind: 'ended', text: `Couldn’t get ready: ${errorText(e)}` };
 			return;
 		}
-		if (this.#battleId !== id) return; // called off while stashing; #finish already let go
+		if (this.#battleId !== id || this.#closing) return; // called off while stashing; the queued #finish lets go
 		this.#send('battleAccept', { battleId: this.#battleId });
 		const p = pickable(this.#party);
 		this.ui = { kind: 'guest-picking', slots: p.slots, maxPick: p.maxPick };
@@ -341,7 +361,11 @@ export class BattleClient {
 	// ── stepped ───────────────────────────────────────────────────────────────
 
 	/** Stepped display frame while a battle runs. */
-	async tickBattle(): Promise<void> {
+	tickBattle(): Promise<void> {
+		return this.#serial(() => this.#tick());
+	}
+
+	async #tick(): Promise<void> {
 		if (this.#mode === 'host-exit') return this.#exitStep();
 		const session = this.#session;
 		if (this.#mode !== 'battle' || !session) return;
@@ -403,25 +427,30 @@ export class BattleClient {
 				return this.#onStatus(p.value);
 			case 'battlePrepare':
 				if (this.#role === 'host' && p.value.battleId === this.#battleId)
-					void this.#onPrepare(p.value.mons, p.value.rules);
+					void this.#serial(() => this.#onPrepare(p.value.mons, p.value.rules));
 				return;
 			case 'battleStart':
 				if (this.#role === 'guest' && p.value.battleId === this.#battleId)
 					void this.#onStart(p.value);
 				return;
 			case 'battleInput':
-				if (p.value.battleId === this.#battleId)
-					this.#session?.receiveInput(p.value.firstFrame, [...p.value.keys]);
+				if (p.value.battleId !== this.#battleId) return;
+				if (this.#session) this.#session.receiveInput(p.value.firstFrame, [...p.value.keys]);
+				else if (this.#mode === 'guest-loading')
+					this.#early.push({ input: [p.value.firstFrame, [...p.value.keys]] });
 				return;
 			case 'battleChecksum':
-				if (p.value.battleId !== this.#battleId || !this.#session) return;
-				if (p.value.sha1.length !== 20) {
-					this.#session.stop('Partner sent a malformed checksum');
-					return;
-				}
-				this.#session.receiveChecksum(p.value.frame, toHex(p.value.sha1));
+				if (p.value.battleId !== this.#battleId) return;
+				if (this.#session) this.#checksum(p.value.frame, p.value.sha1);
+				else if (this.#mode === 'guest-loading')
+					this.#early.push({ sum: [p.value.frame, p.value.sha1] });
 				return;
 		}
+	}
+
+	#checksum(frame: number, sha1: Uint8Array): void {
+		if (sha1.length !== 20) this.#session?.stop('Partner sent a malformed checksum');
+		else this.#session?.receiveChecksum(frame, toHex(sha1));
 	}
 
 	#onStatus(st: BattleStatus): void {
@@ -454,15 +483,64 @@ export class BattleClient {
 			// A battle this page knows nothing about: the page was reloaded mid-battle.
 			if (BEFORE_ACTIVE.has(st.state))
 				this.#send('battleCancel', { battleId: st.battleId, reason: 'reloaded' });
-			else this.#send('battleAbort', { battleId: st.battleId, reason: 'reloaded' });
+			else {
+				this.#send('battleAbort', { battleId: st.battleId, reason: 'reloaded' });
+				if (this.#mode === 'idle')
+					this.ui = {
+						kind: 'ended',
+						text: 'Your co-op battle was called off when this page reloaded.'
+					};
+			}
 			return;
 		}
 		if (TERMINAL.has(st.state)) {
-			void this.#finish(st.state === BattleState.COMPLETED ? 'completed' : 'not-completed');
+			const ending = st.state === BattleState.COMPLETED ? 'completed' : 'not-completed';
+			const text = this.#calledOffText(st.reason);
+			this.#closing = true;
+			void this.#serial(() => this.#finish(ending, text));
 			return;
+		}
+		if (st.state === BattleState.ACTIVE && this.#mode === 'guest-loading') {
+			this.#activeSeen = true;
+			this.#abortIfStartIncomplete();
 		}
 		if (this.#trainerId === 0) this.#trainerId = st.trainerId;
 		this.#updateBattleUi();
+	}
+
+	/** What a not-counted ending says: who left, if anyone did. */
+	#calledOffText(reason: string): string {
+		const me = this.#role;
+		if (!me) return NOT_COUNTED;
+		const them = me === 'host' ? 'guest' : 'host';
+		if (reason === `${me} disconnected`)
+			return `You were offline too long, so the battle was called off. ${BACK}`;
+		if (
+			reason === 'reloaded' ||
+			reason === `${them} disconnected` ||
+			reason === `${them} left the room`
+		)
+			return `${this.deps.partner()?.name ?? 'Your partner'} left the battle. ${BACK}`;
+		return NOT_COUNTED;
+	}
+
+	/** Guest: the server relayed every chunk before ACTIVE, so a start still missing parts never completes. */
+	#abortIfStartIncomplete(): void {
+		if (this.#mode !== 'guest-loading' || !this.#activeSeen || this.#adding > 0 || !this.#assembler)
+			return;
+		this.#refuseStart('start state incomplete');
+	}
+
+	/** Guest: the start can't be used. Abort (CANCELLED or FAILED, as the server sees it) and go home. */
+	#refuseStart(reason: string): void {
+		this.#assembler = null;
+		this.#send('battleAbort', { battleId: this.#battleId, reason });
+		void this.#serial(async () => {
+			await this.#loadStash();
+			this.#release();
+			this.#clear();
+			this.ui = { kind: 'ended', text: NOT_COUNTED };
+		});
 	}
 
 	#prompt(st: BattleStatus): void {
@@ -509,7 +587,9 @@ export class BattleClient {
 				gameClear: rules.gameClear
 			});
 		} catch (e) {
-			this.#send('battleCancel', { battleId: this.#battleId, reason: errorText(e) });
+			// Called off meanwhile: the ending in the queue says why; only the game goes back here.
+			if (!this.#closing)
+				this.#send('battleCancel', { battleId: this.#battleId, reason: errorText(e) });
 			await this.#rollbackHost();
 			this.ui = { kind: 'ended', text: NOT_COUNTED };
 		}
@@ -520,6 +600,7 @@ export class BattleClient {
 		const read = (a: number, n: number) => emu.readBytes(a, n);
 		const write = (a: number, d: Uint8Array) => emu.writeBytes(a, d);
 		const step = async () => {
+			if (this.#closing) throw new Error('called off');
 			emu.setKeys(0);
 			await emu.stepFrames(1);
 		};
@@ -550,10 +631,13 @@ export class BattleClient {
 		if (!fighting.pass)
 			throw new Error(`The guest’s Pokémon isn’t fighting (${fighting.observed})`);
 		const state = await emu.saveStateBytes();
-		const epochMs = Date.now();
 		await emu.loadStateBytes(state);
+		// The game's clock reads now at this frame (frameCounter is in the state, so the guest agrees).
+		const wall = (this.deps.wallNow ?? Date.now)();
+		const epochMs = Math.round(wall - emu.frameCount() * FRAME_MS);
 		emu.setRtcFakeEpoch(epochMs);
 		const chunks = await splitStart(state, epochMs);
+		if (this.#closing) throw new Error('called off');
 		this.#startSession('host', rules, mons.length, this.deps.partner()?.name ?? '');
 		for (const c of chunks)
 			this.#send('battleStart', { battleId: this.#battleId, ...c, epochMs: BigInt(c.epochMs) });
@@ -618,32 +702,56 @@ export class BattleClient {
 		const assembler = this.#assembler;
 		if (this.#mode !== 'guest-loading' || !assembler) return;
 		let done: { state: Uint8Array; epochMs: number } | null;
+		this.#adding++;
 		try {
 			const epochMs = Number(c.epochMs);
 			if (!Number.isSafeInteger(epochMs)) throw new Error('Bad start clock');
 			done = await assembler.add({ ...c, epochMs });
 		} catch {
-			this.#send('battleCancel', { battleId: this.#battleId, reason: 'start state damaged' });
-			await this.#loadStash();
-			this.#release();
-			this.#clear();
-			this.ui = { kind: 'ended', text: NOT_COUNTED };
+			if (this.#assembler === assembler) this.#refuseStart('start state damaged');
 			return;
+		} finally {
+			this.#adding--;
 		}
-		if (!done || this.#assembler !== assembler) return;
+		if (this.#assembler !== assembler) return;
+		if (!done) return this.#abortIfStartIncomplete();
 		this.#assembler = null;
-		const { emu } = this.deps;
-		this.#step();
-		await emu.loadStateBytes(done.state);
-		emu.setRtcFakeEpoch(done.epochMs);
-		this.#startSession('guest', this.#rules!, this.#guestCount, this.deps.me().name);
-		this.#session!.begin();
-		this.#updateBattleUi();
+		const id = this.#battleId;
+		const start = done;
+		await this.#serial(async () => {
+			if (this.#mode !== 'guest-loading' || this.#battleId !== id) return;
+			const { emu } = this.deps;
+			this.#step();
+			await emu.loadStateBytes(start.state);
+			emu.setRtcFakeEpoch(start.epochMs);
+			this.#startSession('guest', this.#rules!, this.#guestCount, this.deps.me().name);
+			// The host began when it sent the start: what it sent meanwhile goes in before the first frame.
+			for (const e of this.#early.splice(0))
+				if ('input' in e) this.#session!.receiveInput(...e.input);
+				else this.#checksum(...e.sum);
+			this.#session!.begin();
+			this.#updateBattleUi();
+		});
 	}
 
 	// ── after the battle ──────────────────────────────────────────────────────
 
-	async #finish(ending: Ending): Promise<void> {
+	async #finish(ending: Ending, calledOff = NOT_COUNTED): Promise<void> {
+		try {
+			await this.#end(ending, calledOff);
+		} catch (e) {
+			// Whatever failed, never leave the game frozen in stepped mode.
+			try {
+				this.#release();
+			} catch {
+				/* the core is gone; a reload is the way back */
+			}
+			this.#clear();
+			this.ui = { kind: 'ended', text: `The battle couldn’t be closed cleanly (${errorText(e)}).` };
+		}
+	}
+
+	async #end(ending: Ending, calledOff: string): Promise<void> {
 		const session = this.#session;
 		const role = this.#role;
 		const reached = session?.phase === 'ended';
@@ -659,7 +767,7 @@ export class BattleClient {
 			case 'host-rollback': {
 				const hadBattle = this.#setupStarted;
 				await this.#rollbackHost();
-				this.ui = hadBattle ? { kind: 'ended', text: NOT_COUNTED } : { kind: 'none' };
+				this.ui = hadBattle ? { kind: 'ended', text: calledOff } : { kind: 'none' };
 				return;
 			}
 			case 'guest-restore-only': {
@@ -667,7 +775,7 @@ export class BattleClient {
 				await this.#loadStash();
 				this.#release();
 				this.#clear();
-				this.ui = hadStash ? { kind: 'ended', text: NOT_COUNTED } : { kind: 'none' };
+				this.ui = hadStash ? { kind: 'ended', text: calledOff } : { kind: 'none' };
 				return;
 			}
 			case 'guest-restore-and-write-back': {
@@ -747,5 +855,8 @@ export class BattleClient {
 		this.#switchPick = null;
 		this.#graceMs = 0;
 		this.#guestCount = 0;
+		this.#early = [];
+		this.#activeSeen = false;
+		this.#closing = false;
 	}
 }

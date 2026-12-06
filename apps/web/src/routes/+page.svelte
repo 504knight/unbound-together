@@ -180,7 +180,9 @@
 			});
 		const frame = () => {
 			next();
-			if (!battle || mode !== 'playing' || !room?.code) return;
+			if (!battle || mode !== 'playing') return;
+			// A battle under way keeps stepping to its end even if the room went away.
+			if (!room?.code && battle.idle) return;
 			if (!battle.running) return battle.onDisplayFrame();
 			if (battleStepping) return;
 			battleStepping = true;
@@ -516,7 +518,12 @@
 
 		<button class="row" onclick={togglePause}>{paused ? 'Resume game' : 'Pause game'}</button>
 		<h3>Play together</h3>
-		{#if room}<RoomPanel {room} romSha1={UNBOUND_2_1_1_1.sha1} {joinCode} />{/if}
+		{#if room}<RoomPanel
+				{room}
+				romSha1={UNBOUND_2_1_1_1.sha1}
+				{joinCode}
+				canLeave={battle?.idle ?? true}
+			/>{/if}
 		{#if room?.code && campaignState}<CampaignPanel state={campaignState} />{/if}
 
 		<h3>Save file</h3>

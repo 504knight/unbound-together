@@ -4,7 +4,7 @@ import { BattleState } from '../net/gen/unbound/v1/battle_pb';
 import { candidate, codeAnchor } from '../game/symbols';
 import { BattleClient, type BattleClientDeps } from './battle-client.svelte';
 import { fakeBus } from './fake-bus.test-util';
-import { splitStart } from './start-chunks';
+import { CHUNK, splitStart } from './start-chunks';
 import { packKeys, unpackKeys } from './turn-lockstep';
 
 const FLAGS = candidate('gBattleTypeFlags').address;
@@ -99,9 +99,32 @@ function fakeNet() {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+/** Steps finish only when the test says so; loads and mode changes mid-step throw, as in MgbaCore. */
+function deferSteps(t: { emu: ReturnType<typeof fakeEmu>['emu'] }) {
+	let stepping = false;
+	let finish = () => {};
+	const { stepFrames, loadStateBytes, setStepped } = t.emu;
+	t.emu.stepFrames = (n: number) => {
+		stepping = true;
+		return new Promise<void>((r) => {
+			finish = () => {
+				stepping = false;
+				void stepFrames(n).then(r);
+			};
+		});
+	};
+	t.emu.loadStateBytes = (b: Uint8Array) =>
+		stepping ? Promise.reject(new Error('A step is in flight')) : loadStateBytes(b);
+	t.emu.setStepped = (on: boolean) => {
+		if (stepping) throw new Error('A step is in flight');
+		return setStepped(on);
+	};
+	return { finishStep: () => finish() };
+}
+
 function setup(
 	role: 'host' | 'guest',
-	opts: { partnerOnline?: boolean; anyTrainer?: boolean } = {}
+	opts: { partnerOnline?: boolean; anyTrainer?: boolean; now?: number } = {}
 ) {
 	const e = fakeEmu();
 	const n = fakeNet();
@@ -115,6 +138,7 @@ function setup(
 		me: () => me,
 		partner: () => ({ ...partner, online: opts.partnerOnline ?? true }),
 		now: () => 0,
+		wallNow: () => opts.now ?? 1_767_225_600_000,
 		keys: () => held,
 		anyTrainer: opts.anyTrainer,
 		backup: (_b, reason) => {
@@ -299,6 +323,16 @@ describe('battle client', () => {
 		expect(t.client.ui.kind).toBe('battling');
 	});
 
+	it("host flow: the start clock reads now at the start state's own frame", async () => {
+		const now = 1_767_225_600_000;
+		const t = setup('host', { now });
+		await prepared(t);
+		// mGBA's fake epoch reads epoch + frameCounter × frame time, and frameCounter is in the state.
+		const epoch = Math.round(now - (t.emu.frameCount() * 280896 * 1000) / 16777216);
+		expect(t.calls).toContain(`epoch:${epoch}`);
+		expect(t.of('battleStart').every((c) => Number(c.epochMs) === epoch)).toBe(true);
+	});
+
 	it('host flow: after the outcome the host continues and is never rolled back, whatever the final status', async () => {
 		for (const final of [BattleState.COMPLETED, BattleState.FAILED]) {
 			const t = setup('host');
@@ -452,11 +486,53 @@ describe('battle client (guest)', () => {
 				epochMs: BigInt(chunks[0].epochMs)
 			} as never
 		});
-		for (let i = 0; i < 5 && t.of('battleCancel').length === 0; i++) await flush();
+		for (let i = 0; i < 5 && t.of('battleAbort').length === 0; i++) await flush();
 		await flush();
-		expect(t.of('battleCancel')).toEqual([{ battleId: 'b1', reason: 'start state damaged' }]);
+		expect(t.of('battleAbort')).toEqual([{ battleId: 'b1', reason: 'start state damaged' }]);
 		expect(t.calls).toContain('load');
 		expect(t.bus.get32(CB2)).toBe(OVERWORLD); // the guest's own world
+		expect(t.calls.at(-1)).toBe('resume');
+		expect(t.client.running).toBe(false);
+	});
+
+	it('guest flow: host inputs that arrive while the start loads are kept', async () => {
+		const t = setup('guest');
+		await guestAccepted(t);
+		t.client.pick([0, 1]);
+		t.push(status({ state: BattleState.PREPARING }));
+		for (const c of await hostStart(t.of('battlePrepare')[0].mons))
+			t.push({
+				case: 'battleStart',
+				value: { battleId: 'b1', ...c, epochMs: BigInt(c.epochMs) } as never
+			});
+		// The host began as soon as it sent the start: ACTIVE and its first words come before the load ends.
+		t.push(status({ state: BattleState.ACTIVE }));
+		t.push({
+			case: 'battleInput',
+			value: { battleId: 'b1', firstFrame: 0, keys: [0, 0] } as never
+		});
+		expect(t.client.running).toBe(false);
+		for (let i = 0; i < 5 && !t.client.running; i++) await flush();
+		t.push({ case: 'battleInput', value: { battleId: 'b1', firstFrame: 2, keys: [0] } as never });
+		for (let i = 0; i < 3; i++) await t.client.tickBattle();
+		expect(t.of('battleAbort')).toEqual([]);
+		expect(t.emu.frameCount()).toBe(3);
+	});
+
+	it('guest flow: a start still incomplete when the battle goes active is aborted and the stash restored', async () => {
+		const t = setup('guest');
+		await guestAccepted(t);
+		t.client.pick([0]);
+		const [first] = await splitStart(new Uint8Array(CHUNK + 10), 1_767_225_600_000);
+		t.push({
+			case: 'battleStart',
+			value: { battleId: 'b1', ...first, epochMs: BigInt(first.epochMs) } as never
+		});
+		t.push(status({ state: BattleState.ACTIVE })); // chunk 1 was lost
+		for (let i = 0; i < 5 && t.of('battleAbort').length === 0; i++) await flush();
+		await flush();
+		expect(t.of('battleAbort')).toEqual([{ battleId: 'b1', reason: 'start state incomplete' }]);
+		expect(t.bus.get32(CB2)).toBe(OVERWORLD);
 		expect(t.calls.at(-1)).toBe('resume');
 		expect(t.client.running).toBe(false);
 	});
@@ -527,6 +603,86 @@ describe('battle client (both)', () => {
 			t.push(status({ state: BattleState.ACTIVE, id: 'old' }));
 			expect(t.of('battleAbort')).toEqual([{ battleId: 'old', reason: 'reloaded' }]);
 		}
+	});
+
+	it('both: an ending that arrives during a step waits for it, then restores', async () => {
+		const t = setup('host');
+		await prepared(t);
+		const { finishStep } = deferSteps(t);
+		const tick = t.client.tickBattle();
+		await flush();
+		t.push(status({ state: BattleState.DISCONNECTED, reason: 'guest disconnected' }));
+		await flush();
+		finishStep();
+		await tick;
+		for (let i = 0; i < 5 && t.client.running; i++) await flush();
+		expect(t.client.running).toBe(false);
+		expect(t.calls).toContain('load');
+		expect(t.calls.at(-1)).toBe('resume');
+		expect(t.client.ui.kind).toBe('ended');
+	});
+
+	it('host flow: a battle that ends during the setup stops it and rolls back, sending no start', async () => {
+		const t = setup('host');
+		await requested(t);
+		t.push(status({ state: BattleState.ACCEPTED }));
+		scriptHostSetup(t);
+		const { finishStep } = deferSteps(t);
+		t.push({
+			case: 'battlePrepare',
+			value: {
+				battleId: 'b1',
+				mons: [mon(0x111, 346)],
+				rules: { levelCap: 20, gameClear: false }
+			} as never
+		});
+		await flush();
+		t.push(status({ state: BattleState.DISCONNECTED, reason: 'guest went offline' }));
+		for (let i = 0; i < 20 && t.client.running; i++) {
+			finishStep();
+			await flush();
+		}
+		expect(t.of('battleStart')).toEqual([]);
+		expect(t.client.running).toBe(false);
+		expect(t.calls).toContain('load');
+		expect(t.calls.at(-1)).toBe('resume');
+	});
+
+	it('both: the ending says who left the battle', async () => {
+		const ended = async (
+			t: ReturnType<typeof setup>,
+			reason: string,
+			state = BattleState.FAILED
+		) => {
+			t.push(status({ state, reason }));
+			for (let i = 0; i < 5 && t.client.running; i++) await flush();
+			return t.client.ui;
+		};
+		const back = 'Your game is back to just before it.';
+		for (const [reason, state] of [
+			['guest disconnected', BattleState.DISCONNECTED],
+			['reloaded', BattleState.FAILED],
+			['guest left the room', BattleState.FAILED]
+		] as const) {
+			const h = setup('host');
+			await prepared(h);
+			expect(await ended(h, reason, state)).toEqual({
+				kind: 'ended',
+				text: `Misty left the battle. ${back}`
+			});
+		}
+		const g = setup('guest');
+		await guestBattling(g);
+		expect(await ended(g, 'guest disconnected', BattleState.DISCONNECTED)).toEqual({
+			kind: 'ended',
+			text: `You were offline too long, so the battle was called off. ${back}`
+		});
+		const r = setup('guest');
+		r.push(status({ state: BattleState.ACTIVE, id: 'old' }));
+		expect(r.client.ui).toEqual({
+			kind: 'ended',
+			text: 'Your co-op battle was called off when this page reloaded.'
+		});
 	});
 
 	it('both: a reconnect during the battle sends BattleResume from the current frame', async () => {

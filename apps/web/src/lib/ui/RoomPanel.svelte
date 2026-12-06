@@ -6,8 +6,10 @@
 		romSha1: string;
 		/** Invite code from a `?join=CODE` link. */
 		joinCode?: string;
+		/** False during a co-op battle: leaving would strand it. */
+		canLeave?: boolean;
 	}
-	let { room, romSha1, joinCode = '' }: Props = $props();
+	let { room, romSha1, joinCode = '', canLeave = true }: Props = $props();
 
 	const NAME_KEY = 'ut-name';
 	let name = $state(globalThis.localStorage?.getItem(NAME_KEY) ?? '');
@@ -142,7 +144,8 @@
 			{/each}
 		</ul>
 		{#if room.members.length < 2}<p class="muted">Waiting for your partner to join…</p>{/if}
-		<button class="row" onclick={() => room.leave()}>Leave room</button>
+		<button class="row" disabled={!canLeave} onclick={() => room.leave()}>Leave room</button>
+		{#if !canLeave}<p class="muted">You can leave once the battle is over.</p>{/if}
 	{/if}
 	{#if room.error}<p class="error" role="alert">{room.error}</p>{/if}
 </section>
