@@ -99,7 +99,7 @@ Access is what keeps strangers out. The address is public in DNS, and an invite 
 4. Login methods: **One-time PIN**.
 5. Save.
 
-Access denies everyone who doesn't match an Allow policy. Your partner enters their approved email and receives a PIN; they don't need a Cloudflare account.
+Access denies everyone who doesn't match an Allow policy. Your partner enters their approved email and receives a PIN; they don't need a Cloudflare account. The PIN email can take a few minutes to arrive the first time; check spam, then wait before asking for another.
 
 Before sharing the address, test it twice: once with an approved email, and once with an email that isn't on the list (it must be refused).
 
