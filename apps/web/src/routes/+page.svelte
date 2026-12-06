@@ -2,7 +2,8 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
 	import { APP_ROM_NAME } from '#lib/emulator/rom-names.ts';
-	import { GBA_BUTTONS, type GbaButton } from '#lib/emulator/types.ts';
+	import type { GbaButton } from '#lib/emulator/types.ts';
+	import { HeldKeys } from '#lib/input/held-keys.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 	import { prepareRom } from '#lib/rom/intake.ts';
 	import { UNBOUND_2_1_1_1 } from '#lib/rom/profiles.ts';
@@ -51,7 +52,7 @@
 	let room: RoomController | null = $state(null);
 	let battle: BattleClient | null = $state(null);
 	/** Keys held on the touch controls and keyboard: they reach a co-op battle as key words. */
-	let held = 0;
+	const held = new HeldKeys(core, () => battle?.running ?? false);
 	let joinCode = $state('');
 	let campaignState: ApplierState | null = $state(null);
 	// DEV only: apply recipes that are still 'candidate' (docs/research/gym-recipes.md).
@@ -113,7 +114,7 @@
 						}
 					: null,
 			now,
-			keys: () => held,
+			keys: () => held.mask,
 			backup: addBackup,
 			...devBattleFlags()
 		});
@@ -291,16 +292,8 @@
 		}
 	}
 
-	const bit = (b: GbaButton) => 1 << GBA_BUTTONS.indexOf(b);
-	// During a co-op battle the keys reach the game only as key words (BattleSession.localWord).
-	const press = (b: GbaButton) => {
-		held |= bit(b);
-		if (!battle?.running) core.press(b);
-	};
-	const release = (b: GbaButton) => {
-		held &= ~bit(b);
-		core.release(b);
-	};
+	const press = (b: GbaButton) => held.press(b);
+	const release = (b: GbaButton) => held.release(b);
 
 	function onKey(e: KeyboardEvent, down: boolean) {
 		const button = KEYBOARD[e.code];
