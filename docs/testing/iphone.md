@@ -160,7 +160,15 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 
 ## Co-op gym battle (pending, Phase 4 slice 1)
 
-The owner on one iPhone, the partner on the other, on different networks through the Cloudflare Tunnel ([remote-play.md](remote-play.md)). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon. Take a `.state` on each phone before each run if you want to repeat it.
+The owner on one iPhone, the partner on the other, on different networks through the Cloudflare Tunnel ([remote-play.md](remote-play.md)). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon.
+
+**Fixtures for the gym 1 recipe** (phones can export saves, not states):
+
+1. **Before:** the host saves in the game right in front of the leader, then Menu → **Export save (.sav)**. AirDrop it to the Mac as `~/.unbound-fixtures/gym1-before.sav`.
+2. **After** run 1 (the win): the host saves in the game again once back in control, and exports `gym1-after.sav` the same way.
+3. On the Mac, the agent loads each save in the dev build, turns it into `gym1-before.state` / `gym1-after.state`, diffs them in the probe and, if they match the recipe, marks `gym-1` verified (`docs/research/gym-recipes.md`). Until then the guest sees the gym 1 badge as waiting.
+
+Each run after the first starts from the host's `gym1-before.sav`: Menu → **Import save…**, then talk to the leader again. Losing (run 2) or calling a battle off (runs 3 and 4) leaves the host's save as it was, so this also works without importing.
 
 1. **Win together.** The host talks to the leader.
    - Expected: the host's game pauses with "Waiting for {partner}… Fight alone"; the guest sees "{host} wants to fight Mirskle together." with Join and Not now.
