@@ -164,6 +164,16 @@ describe('battle session', () => {
 		expect(covered).toBe(75);
 	});
 
+	it('a late partner checksum that disagrees cannot undo an outcome already reached', async () => {
+		const s = setup('host', { outcomeAt: 75 });
+		s.session.begin();
+		await ticks(s, 80);
+		expect(s.session.phase).toBe('ended');
+		s.session.receiveChecksum(60, 'f'.repeat(40));
+		expect(s.session.phase).toBe('ended');
+		expect(s.session.outcome).not.toBe(0);
+	});
+
 	it('a lying partner stops the session', async () => {
 		const s = setup('guest');
 		s.session.begin();

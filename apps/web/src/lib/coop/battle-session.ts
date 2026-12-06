@@ -140,9 +140,9 @@ export class BattleSession {
 		this.#flush();
 	}
 
-	/** Final: nothing runs after a stop. */
+	/** Final: nothing runs after a stop. An outcome already reached is final too, and stays. */
 	stop(reason: string): void {
-		if (this.phase === 'stopped') return;
+		if (this.phase === 'stopped' || this.phase === 'ended') return;
 		this.phase = 'stopped';
 		this.error = reason;
 		this.deps.emu.setKeys(0);
