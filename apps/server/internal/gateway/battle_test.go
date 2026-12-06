@@ -358,3 +358,15 @@ func TestOfflineBeforeActiveCancels(t *testing.T) {
 		t.Fatalf("reason %q", st.Reason)
 	}
 }
+
+func TestLeavingTheRoomEndsItsBattle(t *testing.T) {
+	d := active(t)
+	d.guest.send(&pb.Envelope{Payload: &pb.Envelope_RoomLeave{RoomLeave: &pb.RoomLeave{}}})
+	if st := waitState(t, d.host, pb.BattleState_BATTLE_STATE_FAILED); st.Reason != "guest left the room" {
+		t.Fatalf("reason %q", st.Reason)
+	}
+	waitState(t, d.guest, pb.BattleState_BATTLE_STATE_FAILED)
+	if s := d.row(t); s != "BATTLE_STATE_FAILED" {
+		t.Fatalf("row %s", s)
+	}
+}

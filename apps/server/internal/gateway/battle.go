@@ -178,6 +178,28 @@ func (g *Gateway) relay(userID string, envs []*pb.Envelope) {
 	}
 }
 
+// leaveBattle ends userID's room battle when they leave the room: the partner restores at once
+// instead of waiting for a player who is gone.
+func (g *Gateway) leaveBattle(ctx context.Context, userID string) {
+	state, _, ok := g.rooms.StateFor(userID)
+	if !ok {
+		return
+	}
+	g.bmu.Lock()
+	defer g.bmu.Unlock()
+	b := g.battles[state.RoomId]
+	if b == nil || b.Ended() {
+		return
+	}
+	r, ok := b.RoleOf(userID)
+	if !ok {
+		return
+	}
+	if e, err := b.Abort(userID, r.String()+" left the room"); err == nil {
+		g.apply(ctx, b, e)
+	}
+}
+
 // TickBattles applies battle timeouts; main calls it every second.
 func (g *Gateway) TickBattles(ctx context.Context) {
 	g.bmu.Lock()

@@ -346,6 +346,7 @@ func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM, "not in a room")
 			return
 		}
+		g.leaveBattle(ctx, id)
 		if err := g.rooms.Leave(ctx, id); err != nil {
 			g.log.Error("leave room", "err", err)
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not leave")
