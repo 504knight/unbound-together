@@ -47,6 +47,61 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
 - [ ] **Bike and surf animation (waiting for a save on a bike or surfing).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables aren't observed (ADR 0004). Neither player has a bike or Surf yet (2026-12-04). Faking one would mean writing to memory, so wait for a real save from either player, then save a state on a bike and one surfing. Check first whether the surfed-on Pokémon is a separate sprite: the partner display only draws the player, so a surfing partner may show sitting on bare water.
 
+## From the Phase 4 spikes (2026-12-05)
+
+- [ ] **Fixtures the spikes still need:** `gym1-before.state` (gym 1 runtime check), `host-six-trainer.state`, `guest-three`, `guest-levelup.state` and `loss-trainer.state`. Rerun E9 and the E7 move-learn check on real parties when they exist (`docs/testing/fixtures.md`).
+- [ ] **Guest move-learn prompt.** A guest Pokémon learning a move on level-up wasn't seen (E7). Check which bank's controller asks.
+- [ ] **Evolution reader.** Port `GetEvolutionTargetSpecies` for methods other than level (friendship, items, time, moves, maps). It feeds both E8's target and E7's "could have evolved" bonus. The table is at ROM 0x099F3A7A.
+- [ ] **Lucky Egg item ID** (0xC5 from CFRU) is unverified for Unbound.
+- [ ] **Find Unbound's partner source.** CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var, so where Unbound keeps the partner's trainer and back sprite is unknown. Read the ROM's versions of `B_TXT_PARTNER_NAME` handling and `LoadPartnerBackspriteIndex`, then recheck E10's name source.
+- [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidates: whatever the partner source turns out to be, if it isn't saved; or writing another back pic's tiles and palette into the partner sprite's VRAM after it loads.
+- [ ] **E7 with a real guest.** Rerun with a guest whose cap and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`. **Seen on the shipped code (Task 9):** on the Exp. Share pass the loop continued into slot 3, but the guest's benched slots 4–5 gained nothing, while the host's benched slot 1 gained 41.
+- [x] **Exp. Share pass for the guest.** Owner (2026-12-05): the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag.
+- [x] **Spike: the guest picks its replacement** (E9b, 2026-12-05): partner controller plus `switchoutIndex[0]`. Works after a faint, in solo and two-window runs.
+- [x] **Mid-turn replacement requests for bank 2** (E9c, 2026-12-05). Bank 2 is parked between commands and each command is routed: forced replacements go to the partner controller with the guest's pick. Faint, U-turn and Baton Pass work in the lab, solo and in two windows. ADR 0006 amendment 1 accepted by the owner (2026-12-05).
+- [ ] **E9c requests not run:** Volt Switch, Flip Turn, Parting Shot, Eject Button, Emergency Exit and Wimp Out (same command as U-turn in CFRU's source), and Red Card / Roar / Dragon Tail (which ask no controller). Run one of each with `?move1=` or a held item when convenient.
+- [ ] **Measure the batched battle read in the bench.** Slice 1 reads one EWRAM block plus the controller table per frame (`battle-frame.ts`); its cost on the phones isn't measured (ADR 0005).
+- [ ] **The guest-gone fallback for a forced replacement** (`switchoutIndex[0]` left at 6, so the partner AI picks) is untested.
+- [ ] **Lab windows stall when hidden.** A hidden tab or an occluded popup gets no `requestAnimationFrame`, which explains E9c's popup stalls. The lab now falls back to a MessageChannel tick while hidden. Under browser automation, two-tab runs still pause while one tab is in the background and resume when it is touched; one run in Task 9 stalled for good and was abandoned. The app runs one window per phone, so this is the lab only.
+- [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
+- [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
+- [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
+- [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` under the app's ROM name (E8). Check the app's backups on that origin, and clear the save if the app should start fresh. The co-op lab and the bench now use their own ROM name (`lab.gba`), so this can't happen again.
+
+## From the slice 1 desktop run (2026-12-05)
+
+- [ ] **Resume a battle after a short drop.** A player who reconnects within the 25 s grace should resume from its last frame; today the battle usually ends instead (both games go back to before it). Three causes, from the slice 1 final review:
+  - the partner's live inputs reach the reconnected client before the replay it asked for, so the replay "goes backwards" or leaves a gap;
+  - a phone's own words lost on a half-open socket are never resent (BattleResume only asks for the partner's);
+  - words queued while offline go out in one burst past the server's 240-message limit.
+
+  Fix: keep played words; answer BattleResume with the sender's own last frame so it resends from there; let lockstep fill gaps and accept matching overlaps; merge queued batches.
+
+- [ ] **Give the host its real clock back after a co-op battle.** After the battle the host keeps the battle's fake-epoch clock until the page reloads. It reads the right time at the start, but stops while the game is paused or in the background. Needs a core patch that returns the RTC to its normal source.
+- [ ] **Slice 1 review minors** (2026-12-05), each small:
+  - the guest's name for its trainer card comes from the room on the host and may come from local storage on the guest (a mismatch would desync); send the name bytes with the start, and treat an empty name as none;
+  - a refused BattleRequest shows nothing, so the host waits until "Fight alone"; two players talking to leaders at once can cancel the first battle as "reloaded";
+  - "Pause game", "Import save" and "Restore" aren't disabled during a battle;
+  - a draw or a forfeit writes the guest's Pokémon back but says "back to just before";
+  - the host's check of the guest's Pokémon doesn't refuse eggs (the picker does);
+  - the host waits frozen on the outcome frame for up to 30 s for the result;
+  - pending guest evolutions block the host's detection until a safe point;
+  - the server saves battle rows and campaign events while holding the battle lock.
+- [ ] **Name the opponent in the prompt.** The host and guest prompts say "the gym leader"; once gym leaders are verified, name them (Mirskle for gym 1).
+
+## Waiting on the owner: test later (2026-12-05)
+
+Things only the owner can do. Each points to where its steps are.
+
+- [ ] **Make the spike fixtures** (`docs/testing/fixtures.md`): `gym1-before.state`, `host-six-trainer.state`, a `guest-three` party, `guest-levelup.state`, `loss-trainer.state`. They unblock the E7, E8 and E9 reruns above.
+- [ ] **Run `/dev/bench` on both iPhones** (`docs/testing/iphone.md`, "Stepped-mode bench"). If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
+- [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
+- [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
+- [ ] **Cloudflare Access check** (`remote-play.md`): an approved email gets in, an unlisted one is refused, and `/ws` stays connected through Access on both phones.
+- [ ] **Bind the server to loopback:** an option (e.g. `HOST=127.0.0.1`) so port 8080 isn't open on the local network while the tunnel serves the game (`remote-play.md`, Notes).
+- [x] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes: accepted by the owner, 2026-12-05.
+- [x] **Agree ADR 0006 amendment 1:** accepted by the owner, 2026-12-05, with the guest picking mid-turn replacements too.
+
 ## Open questions
 
-- [ ] **`gBattleOutcome` is unverified.** It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.
+- [x] **`gBattleOutcome` is unverified.** Verified in E9: 1 for a win, 2 for a loss. It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.

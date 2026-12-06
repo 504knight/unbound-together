@@ -141,3 +141,51 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 | Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                                  |        |
 | Evening and night: the partner dims like your own character; at a door it disappears, and reappears dimmed after the fade |        |
 | Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards                     |        |
+
+### Stepped-mode bench (pending, Phase 4 spike 6)
+
+`/dev/bench` exists only on the dev server (`vite dev`), not in the build `remote-play.md` serves. To reach it from a phone:
+
+1. Set up the optional `play-dev` route in [remote-play.md](remote-play.md) (step 4, and add it to the Access application).
+2. On the Mac, start the dev server with that name allowed: `UT_DEV_HOST=play-dev.lballard.com pnpm --filter web dev`, and the tunnel as in remote-play.md.
+3. On the phone, open `https://play-dev.lballard.com/dev/bench`.
+4. Pick **ROM**: the phone's own copy of the game. The dev server never sends your ROM or fixtures to another device; its `/__dev/*` routes refuse anything that isn't a browser on the Mac itself.
+5. Pick **State file**: a `.state` taken in a trainer battle, for example `trainer-battle.state` AirDropped from the Mac. It holds your game's progress, not the ROM.
+6. Press **Run bench** and copy both lines here.
+
+| Phone     | Per step (mean · p50 · p95 · over 16.7 ms) | Per display frame (mean · p50 · p95) |
+| --------- | ------------------------------------------ | ------------------------------------ |
+| Yours     |                                            |                                      |
+| Partner's |                                            |                                      |
+
+## Co-op gym battle (pending, Phase 4 slice 1)
+
+The owner on one iPhone, the partner on the other, on different networks through the Cloudflare Tunnel ([remote-play.md](remote-play.md)). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon.
+
+**Fixtures for the gym 1 recipe** (phones can export saves, not states):
+
+1. **Before:** the host saves in the game right in front of the leader, then Menu → **Export save (.sav)**. AirDrop it to the Mac as `~/.unbound-fixtures/gym1-before.sav`.
+2. **After** run 1 (the win): the host saves in the game again once back in control, and exports `gym1-after.sav` the same way.
+3. On the Mac, the agent loads each save in the dev build, turns it into `gym1-before.state` / `gym1-after.state`, diffs them in the probe and, if they match the recipe, marks `gym-1` verified (`docs/research/gym-recipes.md`). Until then the guest sees the gym 1 badge as waiting.
+
+Each run after the first starts from the host's `gym1-before.sav`: Menu → **Import save…**, then talk to the leader again. Losing (run 2) or calling a battle off (runs 3 and 4) leaves the host's save as it was, so this also works without importing.
+
+1. **Win together.** The host talks to the leader.
+   - Expected: the host's game pauses with "Waiting for {partner}… Fight alone"; the guest sees "{host} wants to fight Mirskle together." with Join and Not now.
+   - The guest taps Join: "Finishing what you're doing…", then "Pick up to N. One healthy Pokémon stays home." The guest picks, then taps Go.
+   - Expected: both phones show the same battle. The banner says "Your turn" on the phone whose Pokémon is choosing and "Waiting for {partner}…" on the other, and "Items come from {host}'s bag" on both. When the guest's Pokémon faints, only the guest sees "Choose who goes in".
+   - Win the battle. Expected: "Won together!" on both; the host gets the badge from its own script; the guest is back where it was, its Pokémon with their new EXP and levels (by the guest's own level cap), and the gym 1 badge arrives through shared progress. A guest Pokémon that reached its evolution level evolves. Save on both; reload both: all of it stays.
+2. **A loss.** Repeat from the host's `gym1-before.sav` and lose.
+   - Expected: the host whites out as usual; the guest's picked Pokémon come home fainted, the guest stays where it was, and its Pokémon left home are still healthy. "Lost. Your Pokémon are home." on the guest.
+3. **A disconnect past the grace period.** Start a battle, then turn off the guest phone's Wi-Fi and mobile data.
+   - Expected: the host shows "{partner} disconnected — waiting (N s)…" counting down from about 25. At 0: "{partner} left the battle. Your game is back to just before it." on the host, whose game goes back to the start of the battle, which then goes on as a solo battle without asking again. When the guest's network returns: "You were offline too long, so the battle was called off. Your game is back to just before it.", the guest back where it was.
+   - Known gap: a shorter drop (under 25 s) also ends the battle for now, with a desync or "skipped frame", instead of resuming. Both games still go back to before it. Resuming is in the backlog. Menu → Backups on the guest lists "Before a co-op battle". No badge on either side.
+4. **A forced mismatch.** Dev build only, through the `play-dev` route ([remote-play.md](remote-play.md)): both phones open `https://play-dev.lballard.com`, the guest with `?corruptChecksumAt=120`; start a battle.
+   - Expected: both phones stop near frame 120 with the called-off message and are back before the battle; the server's `battles` row says FAILED.
+
+| Check                          | Result |
+| ------------------------------ | ------ |
+| 1. Win together                |        |
+| 2. A loss                      |        |
+| 3. A disconnect past the grace |        |
+| 4. A forced mismatch           |        |

@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package unbound.v1;
 
+import "unbound/v1/battle.proto";
 import "unbound/v1/campaign.proto";
 import "unbound/v1/overworld.proto";
 import "unbound/v1/room.proto";
@@ -33,5 +34,17 @@ message Envelope {
     CampaignStatus campaign_status = 40;
     CampaignEvent campaign_event = 41;
     CampaignAck campaign_ack = 42;
+    BattleRequest battle_request = 50;
+    BattleAccept battle_accept = 51;
+    BattleDecline battle_decline = 52;
+    BattleCancel battle_cancel = 53;
+    BattlePrepare battle_prepare = 54;
+    BattleStart battle_start = 55;
+    BattleInput battle_input = 56;
+    BattleChecksum battle_checksum = 57;
+    BattleResult battle_result = 58;
+    BattleAbort battle_abort = 59;
+    BattleResume battle_resume = 60;
+    BattleStatus battle_status = 61;
   }
 }

@@ -9,6 +9,7 @@ plugins:
       - Munbound/v1/room.proto=unbound-together/server/internal/pb/unbound/v1;pb
       - Munbound/v1/overworld.proto=unbound-together/server/internal/pb/unbound/v1;pb
       - Munbound/v1/campaign.proto=unbound-together/server/internal/pb/unbound/v1;pb
+      - Munbound/v1/battle.proto=unbound-together/server/internal/pb/unbound/v1;pb
   - local: protoc-gen-es
     out: ../../apps/web/src/lib/net/gen
     opt:

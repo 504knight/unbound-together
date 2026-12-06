@@ -14,11 +14,11 @@ Your Mac runs the game server. A Cloudflare Tunnel named `unbound-together-dev` 
 
 - an invite-code room;
 - seeing each other move;
-- each player on their own save.
+- each player on their own save;
+- co-op gym battles (Phase 4 slice 1). Check them with the "Co-op gym battle" list in [iphone.md](iphone.md).
 
 **What doesn't yet:**
 
-- **Co-op gym battles:** they arrive with Phase 4 slice 1, which adds its own check list to [iphone.md](iphone.md).
 - **The shared gym badge on a production build:** a won co-op gym battle records the gym event, but production builds apply a gym's recipe only once it is verified ([gym-recipes.md](../research/gym-recipes.md)). Until then the partner's phone shows the badge as waiting and changes nothing.
 
 **Limits:**
@@ -87,17 +87,19 @@ Open the `unbound-together-dev` tunnel → **Published application routes** → 
 
 Cloudflare creates the DNS record for `play.lballard.com`. HTTPS ends at Cloudflare, which forwards traffic to the Go server through the tunnel. The page is served over HTTPS, so the game gets the secure context and cross-origin isolation it needs; the server's isolation headers pass through Cloudflare unchanged.
 
+**Optional, for dev-only checks on a phone** (`/dev/bench`, the forced-mismatch battle check): a second route, subdomain `play-dev`, URL `http://localhost:5173`, to the Vite dev server. It only answers while you run `pnpm --filter web dev` with `UT_DEV_HOST=play-dev.lballard.com`. Even through the tunnel, the dev server's `/__dev/*` routes refuse every request that isn't from a browser on the Mac itself, so your ROM and fixtures never leave it.
+
 ### 5. Cloudflare Access
 
 Access is what keeps strangers out. The address is public in DNS, and an invite code alone is not enough protection for a development server.
 
 1. Zero Trust → Access → Applications → **Add an application** → **Self-hosted**.
-2. Hostname: `play.lballard.com`.
+2. Hostname: `play.lballard.com`. If you added the optional route, add `play-dev.lballard.com` to the same application.
 3. Add an **Allow** policy with **Emails**: yours and your partner's.
 4. Login methods: **One-time PIN**.
 5. Save.
 
-Access denies everyone who doesn't match an Allow policy. Your partner enters their approved email and receives a PIN; they don't need a Cloudflare account.
+Access denies everyone who doesn't match an Allow policy. Your partner enters their approved email and receives a PIN; they don't need a Cloudflare account. The PIN email can take a few minutes to arrive the first time; check spam, then wait before asking for another.
 
 Before sharing the address, test it twice: once with an approved email, and once with an email that isn't on the list (it must be refused).
 
@@ -144,7 +146,7 @@ The route, the DNS record and the Access application stay in Cloudflare for next
 - **Access and `/ws`:** after signing in, the browser holds an Access cookie for `play.lballard.com` and sends it with the `/ws` upgrade, so the live connection goes through Access like the page. When the Access session expires (24 hours by default), reconnecting fails until the page is reloaded and the player signs in again.
 - **Port 8080 is open on your network:** the server listens on all of the Mac's network interfaces, without HTTPS, and there is no setting yet to bind it to `127.0.0.1` only. People on your Wi-Fi could reach it at `http://<mac-ip>:8080`, bypassing Access (the game itself won't run there, without HTTPS). macOS may ask whether to allow incoming connections: decline. A loopback-only option is in the backlog.
 - **Postgres stays local.** Never route its port through the tunnel.
-- **Leave `UT_DEV_EVENTS` unset.** It turns on dev-only behaviour.
+- **Leave `UT_DEV_EVENTS` and `UT_DEV_ANY_TRAINER` unset.** They turn on dev-only behaviour.
 
 ## If something goes wrong
 
@@ -160,7 +162,7 @@ The route, the DNS record and the Access application stay in Cloudflare for next
 
 ## What to record
 
-Use the pending rows in [iphone.md](iphone.md): the two-device checks for Phase 2B and Phase 3, smooth movement, night tint and hiding. With each, note:
+Use the pending rows in [iphone.md](iphone.md): the two-device checks for Phase 2B and Phase 3, smooth movement, night tint, hiding, and the co-op gym battle list. With each, note:
 
 - where each player was (Wi-Fi or cellular);
 - that Access let both of you in and refused an unlisted email;

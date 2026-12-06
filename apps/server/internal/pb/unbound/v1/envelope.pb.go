@@ -49,6 +49,18 @@ type Envelope struct {
 	//	*Envelope_CampaignStatus
 	//	*Envelope_CampaignEvent
 	//	*Envelope_CampaignAck
+	//	*Envelope_BattleRequest
+	//	*Envelope_BattleAccept
+	//	*Envelope_BattleDecline
+	//	*Envelope_BattleCancel
+	//	*Envelope_BattlePrepare
+	//	*Envelope_BattleStart
+	//	*Envelope_BattleInput
+	//	*Envelope_BattleChecksum
+	//	*Envelope_BattleResult
+	//	*Envelope_BattleAbort
+	//	*Envelope_BattleResume
+	//	*Envelope_BattleStatus
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -263,6 +275,114 @@ func (x *Envelope) GetCampaignAck() *CampaignAck {
 	return nil
 }
 
+func (x *Envelope) GetBattleRequest() *BattleRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleRequest); ok {
+			return x.BattleRequest
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleAccept() *BattleAccept {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleAccept); ok {
+			return x.BattleAccept
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleDecline() *BattleDecline {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleDecline); ok {
+			return x.BattleDecline
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleCancel() *BattleCancel {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleCancel); ok {
+			return x.BattleCancel
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattlePrepare() *BattlePrepare {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattlePrepare); ok {
+			return x.BattlePrepare
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleStart() *BattleStart {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleStart); ok {
+			return x.BattleStart
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleInput() *BattleInput {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleInput); ok {
+			return x.BattleInput
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleChecksum() *BattleChecksum {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleChecksum); ok {
+			return x.BattleChecksum
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleResult() *BattleResult {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleResult); ok {
+			return x.BattleResult
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleAbort() *BattleAbort {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleAbort); ok {
+			return x.BattleAbort
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleResume() *BattleResume {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleResume); ok {
+			return x.BattleResume
+		}
+	}
+	return nil
+}
+
+func (x *Envelope) GetBattleStatus() *BattleStatus {
+	if x != nil {
+		if x, ok := x.Payload.(*Envelope_BattleStatus); ok {
+			return x.BattleStatus
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Payload interface {
 	isEnvelope_Payload()
 }
@@ -331,6 +451,54 @@ type Envelope_CampaignAck struct {
 	CampaignAck *CampaignAck `protobuf:"bytes,42,opt,name=campaign_ack,json=campaignAck,proto3,oneof"`
 }
 
+type Envelope_BattleRequest struct {
+	BattleRequest *BattleRequest `protobuf:"bytes,50,opt,name=battle_request,json=battleRequest,proto3,oneof"`
+}
+
+type Envelope_BattleAccept struct {
+	BattleAccept *BattleAccept `protobuf:"bytes,51,opt,name=battle_accept,json=battleAccept,proto3,oneof"`
+}
+
+type Envelope_BattleDecline struct {
+	BattleDecline *BattleDecline `protobuf:"bytes,52,opt,name=battle_decline,json=battleDecline,proto3,oneof"`
+}
+
+type Envelope_BattleCancel struct {
+	BattleCancel *BattleCancel `protobuf:"bytes,53,opt,name=battle_cancel,json=battleCancel,proto3,oneof"`
+}
+
+type Envelope_BattlePrepare struct {
+	BattlePrepare *BattlePrepare `protobuf:"bytes,54,opt,name=battle_prepare,json=battlePrepare,proto3,oneof"`
+}
+
+type Envelope_BattleStart struct {
+	BattleStart *BattleStart `protobuf:"bytes,55,opt,name=battle_start,json=battleStart,proto3,oneof"`
+}
+
+type Envelope_BattleInput struct {
+	BattleInput *BattleInput `protobuf:"bytes,56,opt,name=battle_input,json=battleInput,proto3,oneof"`
+}
+
+type Envelope_BattleChecksum struct {
+	BattleChecksum *BattleChecksum `protobuf:"bytes,57,opt,name=battle_checksum,json=battleChecksum,proto3,oneof"`
+}
+
+type Envelope_BattleResult struct {
+	BattleResult *BattleResult `protobuf:"bytes,58,opt,name=battle_result,json=battleResult,proto3,oneof"`
+}
+
+type Envelope_BattleAbort struct {
+	BattleAbort *BattleAbort `protobuf:"bytes,59,opt,name=battle_abort,json=battleAbort,proto3,oneof"`
+}
+
+type Envelope_BattleResume struct {
+	BattleResume *BattleResume `protobuf:"bytes,60,opt,name=battle_resume,json=battleResume,proto3,oneof"`
+}
+
+type Envelope_BattleStatus struct {
+	BattleStatus *BattleStatus `protobuf:"bytes,61,opt,name=battle_status,json=battleStatus,proto3,oneof"`
+}
+
 func (*Envelope_Hello) isEnvelope_Payload() {}
 
 func (*Envelope_HelloAck) isEnvelope_Payload() {}
@@ -363,12 +531,36 @@ func (*Envelope_CampaignEvent) isEnvelope_Payload() {}
 
 func (*Envelope_CampaignAck) isEnvelope_Payload() {}
 
+func (*Envelope_BattleRequest) isEnvelope_Payload() {}
+
+func (*Envelope_BattleAccept) isEnvelope_Payload() {}
+
+func (*Envelope_BattleDecline) isEnvelope_Payload() {}
+
+func (*Envelope_BattleCancel) isEnvelope_Payload() {}
+
+func (*Envelope_BattlePrepare) isEnvelope_Payload() {}
+
+func (*Envelope_BattleStart) isEnvelope_Payload() {}
+
+func (*Envelope_BattleInput) isEnvelope_Payload() {}
+
+func (*Envelope_BattleChecksum) isEnvelope_Payload() {}
+
+func (*Envelope_BattleResult) isEnvelope_Payload() {}
+
+func (*Envelope_BattleAbort) isEnvelope_Payload() {}
+
+func (*Envelope_BattleResume) isEnvelope_Payload() {}
+
+func (*Envelope_BattleStatus) isEnvelope_Payload() {}
+
 var File_unbound_v1_envelope_proto protoreflect.FileDescriptor
 
 const file_unbound_v1_envelope_proto_rawDesc = "" +
 	"\n" +
 	"\x19unbound/v1/envelope.proto\x12\n" +
-	"unbound.v1\x1a\x19unbound/v1/campaign.proto\x1a\x1aunbound/v1/overworld.proto\x1a\x15unbound/v1/room.proto\x1a\x18unbound/v1/session.proto\"\x8d\b\n" +
+	"unbound.v1\x1a\x17unbound/v1/battle.proto\x1a\x19unbound/v1/campaign.proto\x1a\x1aunbound/v1/overworld.proto\x1a\x15unbound/v1/room.proto\x1a\x18unbound/v1/session.proto\"\x9f\x0e\n" +
 	"\bEnvelope\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x10\n" +
@@ -395,7 +587,19 @@ const file_unbound_v1_envelope_proto_rawDesc = "" +
 	"\fplayer_state\x18\x1e \x01(\v2\x1d.unbound.v1.PlayerStateUpdateH\x00R\vplayerState\x12E\n" +
 	"\x0fcampaign_status\x18( \x01(\v2\x1a.unbound.v1.CampaignStatusH\x00R\x0ecampaignStatus\x12B\n" +
 	"\x0ecampaign_event\x18) \x01(\v2\x19.unbound.v1.CampaignEventH\x00R\rcampaignEvent\x12<\n" +
-	"\fcampaign_ack\x18* \x01(\v2\x17.unbound.v1.CampaignAckH\x00R\vcampaignAckB\t\n" +
+	"\fcampaign_ack\x18* \x01(\v2\x17.unbound.v1.CampaignAckH\x00R\vcampaignAck\x12B\n" +
+	"\x0ebattle_request\x182 \x01(\v2\x19.unbound.v1.BattleRequestH\x00R\rbattleRequest\x12?\n" +
+	"\rbattle_accept\x183 \x01(\v2\x18.unbound.v1.BattleAcceptH\x00R\fbattleAccept\x12B\n" +
+	"\x0ebattle_decline\x184 \x01(\v2\x19.unbound.v1.BattleDeclineH\x00R\rbattleDecline\x12?\n" +
+	"\rbattle_cancel\x185 \x01(\v2\x18.unbound.v1.BattleCancelH\x00R\fbattleCancel\x12B\n" +
+	"\x0ebattle_prepare\x186 \x01(\v2\x19.unbound.v1.BattlePrepareH\x00R\rbattlePrepare\x12<\n" +
+	"\fbattle_start\x187 \x01(\v2\x17.unbound.v1.BattleStartH\x00R\vbattleStart\x12<\n" +
+	"\fbattle_input\x188 \x01(\v2\x17.unbound.v1.BattleInputH\x00R\vbattleInput\x12E\n" +
+	"\x0fbattle_checksum\x189 \x01(\v2\x1a.unbound.v1.BattleChecksumH\x00R\x0ebattleChecksum\x12?\n" +
+	"\rbattle_result\x18: \x01(\v2\x18.unbound.v1.BattleResultH\x00R\fbattleResult\x12<\n" +
+	"\fbattle_abort\x18; \x01(\v2\x17.unbound.v1.BattleAbortH\x00R\vbattleAbort\x12?\n" +
+	"\rbattle_resume\x18< \x01(\v2\x18.unbound.v1.BattleResumeH\x00R\fbattleResume\x12?\n" +
+	"\rbattle_status\x18= \x01(\v2\x18.unbound.v1.BattleStatusH\x00R\fbattleStatusB\t\n" +
 	"\apayloadb\x06proto3"
 
 var (
@@ -429,6 +633,18 @@ var file_unbound_v1_envelope_proto_goTypes = []any{
 	(*CampaignStatus)(nil),    // 14: unbound.v1.CampaignStatus
 	(*CampaignEvent)(nil),     // 15: unbound.v1.CampaignEvent
 	(*CampaignAck)(nil),       // 16: unbound.v1.CampaignAck
+	(*BattleRequest)(nil),     // 17: unbound.v1.BattleRequest
+	(*BattleAccept)(nil),      // 18: unbound.v1.BattleAccept
+	(*BattleDecline)(nil),     // 19: unbound.v1.BattleDecline
+	(*BattleCancel)(nil),      // 20: unbound.v1.BattleCancel
+	(*BattlePrepare)(nil),     // 21: unbound.v1.BattlePrepare
+	(*BattleStart)(nil),       // 22: unbound.v1.BattleStart
+	(*BattleInput)(nil),       // 23: unbound.v1.BattleInput
+	(*BattleChecksum)(nil),    // 24: unbound.v1.BattleChecksum
+	(*BattleResult)(nil),      // 25: unbound.v1.BattleResult
+	(*BattleAbort)(nil),       // 26: unbound.v1.BattleAbort
+	(*BattleResume)(nil),      // 27: unbound.v1.BattleResume
+	(*BattleStatus)(nil),      // 28: unbound.v1.BattleStatus
 }
 var file_unbound_v1_envelope_proto_depIdxs = []int32{
 	1,  // 0: unbound.v1.Envelope.hello:type_name -> unbound.v1.Hello
@@ -447,11 +663,23 @@ var file_unbound_v1_envelope_proto_depIdxs = []int32{
 	14, // 13: unbound.v1.Envelope.campaign_status:type_name -> unbound.v1.CampaignStatus
 	15, // 14: unbound.v1.Envelope.campaign_event:type_name -> unbound.v1.CampaignEvent
 	16, // 15: unbound.v1.Envelope.campaign_ack:type_name -> unbound.v1.CampaignAck
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	17, // 16: unbound.v1.Envelope.battle_request:type_name -> unbound.v1.BattleRequest
+	18, // 17: unbound.v1.Envelope.battle_accept:type_name -> unbound.v1.BattleAccept
+	19, // 18: unbound.v1.Envelope.battle_decline:type_name -> unbound.v1.BattleDecline
+	20, // 19: unbound.v1.Envelope.battle_cancel:type_name -> unbound.v1.BattleCancel
+	21, // 20: unbound.v1.Envelope.battle_prepare:type_name -> unbound.v1.BattlePrepare
+	22, // 21: unbound.v1.Envelope.battle_start:type_name -> unbound.v1.BattleStart
+	23, // 22: unbound.v1.Envelope.battle_input:type_name -> unbound.v1.BattleInput
+	24, // 23: unbound.v1.Envelope.battle_checksum:type_name -> unbound.v1.BattleChecksum
+	25, // 24: unbound.v1.Envelope.battle_result:type_name -> unbound.v1.BattleResult
+	26, // 25: unbound.v1.Envelope.battle_abort:type_name -> unbound.v1.BattleAbort
+	27, // 26: unbound.v1.Envelope.battle_resume:type_name -> unbound.v1.BattleResume
+	28, // 27: unbound.v1.Envelope.battle_status:type_name -> unbound.v1.BattleStatus
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_unbound_v1_envelope_proto_init() }
@@ -459,6 +687,7 @@ func file_unbound_v1_envelope_proto_init() {
 	if File_unbound_v1_envelope_proto != nil {
 		return
 	}
+	file_unbound_v1_battle_proto_init()
 	file_unbound_v1_campaign_proto_init()
 	file_unbound_v1_overworld_proto_init()
 	file_unbound_v1_room_proto_init()
@@ -480,6 +709,18 @@ func file_unbound_v1_envelope_proto_init() {
 		(*Envelope_CampaignStatus)(nil),
 		(*Envelope_CampaignEvent)(nil),
 		(*Envelope_CampaignAck)(nil),
+		(*Envelope_BattleRequest)(nil),
+		(*Envelope_BattleAccept)(nil),
+		(*Envelope_BattleDecline)(nil),
+		(*Envelope_BattleCancel)(nil),
+		(*Envelope_BattlePrepare)(nil),
+		(*Envelope_BattleStart)(nil),
+		(*Envelope_BattleInput)(nil),
+		(*Envelope_BattleChecksum)(nil),
+		(*Envelope_BattleResult)(nil),
+		(*Envelope_BattleAbort)(nil),
+		(*Envelope_BattleResume)(nil),
+		(*Envelope_BattleStatus)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

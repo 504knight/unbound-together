@@ -7,7 +7,11 @@ export interface Candidate {
 	name: string;
 	address: number;
 	size: number;
-	source: 'CFRU BPRE.ld' | 'CFRU include/global.fieldmap.h' | 'runtime search (ADR 0003)';
+	source:
+		| 'CFRU BPRE.ld'
+		| 'CFRU include/global.fieldmap.h'
+		| 'CFRU include/new/ram_locs_battle.h'
+		| 'runtime search (ADR 0003)';
 }
 
 const c = (
@@ -46,7 +50,12 @@ export const CANDIDATES = [
 	c('gPlttBufferFaded', 0x20375f8, 0x400, 'runtime search (ADR 0003)'),
 	c('gSpriteCoordOffsetX', 0x2021bc8, 2),
 	c('gSpriteCoordOffsetY', 0x2021bca, 2),
-	c('sScriptContext2Enabled', 0x3000f9c, 1)
+	c('sScriptContext2Enabled', 0x3000f9c, 1),
+	c('gTrainerBattleOpponent_A', 0x20386ae, 2, 'CFRU include/new/ram_locs_battle.h'),
+	c('gBattleScripting', 0x2023fc4, 0x24),
+	c('gBattleStruct', 0x2023fe8, 4),
+	c('gBattleMoveDamage', 0x2023d50, 4),
+	c('gSentPokesToOpponent', 0x2023f4e, 2)
 ] as const satisfies readonly Candidate[];
 
 export type CandidateName = (typeof CANDIDATES)[number]['name'];
@@ -120,3 +129,35 @@ export const STEP_FRAMES_BY_ACTION: Readonly<Record<number, number>> = {
 /** First go-animation (facing south) by step speed, for the player's sheet (ADR 0004). */
 export const ANIM_GO_WALK = 4;
 export const ANIM_GO_RUN = 20;
+
+/**
+ * CFRU's EXP award (src/exp.c `atk23_getexp`, ROM 0x089E1C4C in Unbound); see docs/research/guest-exp.md.
+ * Offsets into gBattleScripting and into the struct gBattleStruct points to.
+ */
+export const EXP_STATE_TRACKER = 0x1c;
+export const BATTLE_STRUCT_EXP = {
+	expGetterMonId: 0x10,
+	/** 0 = battle participants pass, 1 = Exp. Share pass. */
+	expValue: 0x50,
+	sentInPokes: 0x53,
+	expGetterBank: 0x8f,
+	givenExpMons: 0xdf
+} as const;
+export const GET_EXP = {
+	start: 0,
+	checkCurrentMonDeserving: 1,
+	calculation: 2,
+	distribute: 3,
+	setStats: 4,
+	levelUp: 5,
+	prepareLoop: 6,
+	end: 7
+} as const;
+/** Unbound's own flags and vars read by the EXP award and the level cap (ROM, verified on the owner's save). */
+export const EXP_RULES = {
+	flagExpShare: 0x9f2,
+	flagHardLevelCap: 0x16e0,
+	flagGameClear: 0x82c,
+	varDifficulty: 0x50df,
+	varLuckyEggLevel: 0x50f6
+} as const;

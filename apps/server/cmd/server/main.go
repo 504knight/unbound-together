@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"strings"
 
+	"unbound-together/server/internal/battle"
 	"unbound-together/server/internal/campaign"
 	"unbound-together/server/internal/db"
 	"unbound-together/server/internal/devapi"
@@ -55,9 +56,13 @@ func run(log *slog.Logger) error {
 	}
 
 	// Players, rooms and campaigns live in Postgres; sessions and presence in memory.
-	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), campaign.NewLog(pool), time.Now, splitList(os.Getenv("WS_ORIGINS")))
+	gw := gateway.New(log, users.NewStore(pool), session.NewStore(time.Now), room.New(pool, time.Now, rand.Reader), campaign.NewLog(pool), battle.NewStore(pool), time.Now, splitList(os.Getenv("WS_ORIGINS")))
 	mux := http.NewServeMux()
 	mux.Handle("/ws", gw)
+	if os.Getenv("UT_DEV_ANY_TRAINER") == "1" {
+		battle.AllowAnyTrainer = true
+		log.Warn("UT_DEV_ANY_TRAINER=1: any trainer may be fought together (dev only)")
+	}
 	if os.Getenv("UT_DEV_EVENTS") == "1" {
 		// Development only: lets a local script record campaign events until Phase 4's
 		// battles do. Never set this in production.
@@ -77,8 +82,12 @@ func run(log *slog.Logger) error {
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
+		battles := time.NewTicker(time.Second) // battle timeouts and grace periods
+		defer battles.Stop()
 		for {
 			select {
+			case <-battles.C:
+				gw.TickBattles(ctx)
 			case <-t.C:
 				gw.Sweep()
 			case <-ctx.Done():

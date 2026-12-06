@@ -4,6 +4,21 @@
 
 import type { GenFile, GenMessage } from '@bufbuild/protobuf/codegenv2';
 import { fileDesc, messageDesc } from '@bufbuild/protobuf/codegenv2';
+import type {
+	BattleAbort,
+	BattleAccept,
+	BattleCancel,
+	BattleChecksum,
+	BattleDecline,
+	BattleInput,
+	BattlePrepare,
+	BattleRequest,
+	BattleResult,
+	BattleResume,
+	BattleStart,
+	BattleStatus
+} from './battle_pb.ts';
+import { file_unbound_v1_battle } from './battle_pb.ts';
 import type { CampaignAck, CampaignEvent, CampaignStatus } from './campaign_pb.ts';
 import { file_unbound_v1_campaign } from './campaign_pb.ts';
 import type { PlayerStateUpdate } from './overworld_pb.ts';
@@ -20,8 +35,9 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_unbound_v1_envelope: GenFile =
 	/*@__PURE__*/
 	fileDesc(
-		'Chl1bmJvdW5kL3YxL2VudmVsb3BlLnByb3RvEgp1bmJvdW5kLnYxIrUGCghFbnZlbG9wZRIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEgsKA3NlcRgCIAEoBBILCgNhY2sYAyABKAQSEgoKc2VudF9hdF9tcxgEIAEoAxIiCgVoZWxsbxgKIAEoCzIRLnVuYm91bmQudjEuSGVsbG9IABIpCgloZWxsb19hY2sYCyABKAsyFC51bmJvdW5kLnYxLkhlbGxvQWNrSAASMwoOc2Vzc2lvbl9yZXN1bWUYDCABKAsyGS51bmJvdW5kLnYxLlNlc3Npb25SZXN1bWVIABIrCgpyZXN1bWVfYWNrGA0gASgLMhUudW5ib3VuZC52MS5SZXN1bWVBY2tIABIgCgRwaW5nGA4gASgLMhAudW5ib3VuZC52MS5QaW5nSAASIAoEcG9uZxgPIAEoCzIQLnVuYm91bmQudjEuUG9uZ0gAEiIKBWVycm9yGBAgASgLMhEudW5ib3VuZC52MS5FcnJvckgAEi0KC3Jvb21fY3JlYXRlGBQgASgLMhYudW5ib3VuZC52MS5Sb29tQ3JlYXRlSAASKQoJcm9vbV9qb2luGBUgASgLMhQudW5ib3VuZC52MS5Sb29tSm9pbkgAEisKCnJvb21fbGVhdmUYFiABKAsyFS51bmJvdW5kLnYxLlJvb21MZWF2ZUgAEisKCnJvb21fc3RhdGUYFyABKAsyFS51bmJvdW5kLnYxLlJvb21TdGF0ZUgAEjUKD21lbWJlcl9wcmVzZW5jZRgYIAEoCzIaLnVuYm91bmQudjEuTWVtYmVyUHJlc2VuY2VIABI1CgxwbGF5ZXJfc3RhdGUYHiABKAsyHS51bmJvdW5kLnYxLlBsYXllclN0YXRlVXBkYXRlSAASNQoPY2FtcGFpZ25fc3RhdHVzGCggASgLMhoudW5ib3VuZC52MS5DYW1wYWlnblN0YXR1c0gAEjMKDmNhbXBhaWduX2V2ZW50GCkgASgLMhkudW5ib3VuZC52MS5DYW1wYWlnbkV2ZW50SAASLwoMY2FtcGFpZ25fYWNrGCogASgLMhcudW5ib3VuZC52MS5DYW1wYWlnbkFja0gAQgkKB3BheWxvYWRiBnByb3RvMw',
+		'Chl1bmJvdW5kL3YxL2VudmVsb3BlLnByb3RvEgp1bmJvdW5kLnYxIp0LCghFbnZlbG9wZRIYChBwcm90b2NvbF92ZXJzaW9uGAEgASgNEgsKA3NlcRgCIAEoBBILCgNhY2sYAyABKAQSEgoKc2VudF9hdF9tcxgEIAEoAxIiCgVoZWxsbxgKIAEoCzIRLnVuYm91bmQudjEuSGVsbG9IABIpCgloZWxsb19hY2sYCyABKAsyFC51bmJvdW5kLnYxLkhlbGxvQWNrSAASMwoOc2Vzc2lvbl9yZXN1bWUYDCABKAsyGS51bmJvdW5kLnYxLlNlc3Npb25SZXN1bWVIABIrCgpyZXN1bWVfYWNrGA0gASgLMhUudW5ib3VuZC52MS5SZXN1bWVBY2tIABIgCgRwaW5nGA4gASgLMhAudW5ib3VuZC52MS5QaW5nSAASIAoEcG9uZxgPIAEoCzIQLnVuYm91bmQudjEuUG9uZ0gAEiIKBWVycm9yGBAgASgLMhEudW5ib3VuZC52MS5FcnJvckgAEi0KC3Jvb21fY3JlYXRlGBQgASgLMhYudW5ib3VuZC52MS5Sb29tQ3JlYXRlSAASKQoJcm9vbV9qb2luGBUgASgLMhQudW5ib3VuZC52MS5Sb29tSm9pbkgAEisKCnJvb21fbGVhdmUYFiABKAsyFS51bmJvdW5kLnYxLlJvb21MZWF2ZUgAEisKCnJvb21fc3RhdGUYFyABKAsyFS51bmJvdW5kLnYxLlJvb21TdGF0ZUgAEjUKD21lbWJlcl9wcmVzZW5jZRgYIAEoCzIaLnVuYm91bmQudjEuTWVtYmVyUHJlc2VuY2VIABI1CgxwbGF5ZXJfc3RhdGUYHiABKAsyHS51bmJvdW5kLnYxLlBsYXllclN0YXRlVXBkYXRlSAASNQoPY2FtcGFpZ25fc3RhdHVzGCggASgLMhoudW5ib3VuZC52MS5DYW1wYWlnblN0YXR1c0gAEjMKDmNhbXBhaWduX2V2ZW50GCkgASgLMhkudW5ib3VuZC52MS5DYW1wYWlnbkV2ZW50SAASLwoMY2FtcGFpZ25fYWNrGCogASgLMhcudW5ib3VuZC52MS5DYW1wYWlnbkFja0gAEjMKDmJhdHRsZV9yZXF1ZXN0GDIgASgLMhkudW5ib3VuZC52MS5CYXR0bGVSZXF1ZXN0SAASMQoNYmF0dGxlX2FjY2VwdBgzIAEoCzIYLnVuYm91bmQudjEuQmF0dGxlQWNjZXB0SAASMwoOYmF0dGxlX2RlY2xpbmUYNCABKAsyGS51bmJvdW5kLnYxLkJhdHRsZURlY2xpbmVIABIxCg1iYXR0bGVfY2FuY2VsGDUgASgLMhgudW5ib3VuZC52MS5CYXR0bGVDYW5jZWxIABIzCg5iYXR0bGVfcHJlcGFyZRg2IAEoCzIZLnVuYm91bmQudjEuQmF0dGxlUHJlcGFyZUgAEi8KDGJhdHRsZV9zdGFydBg3IAEoCzIXLnVuYm91bmQudjEuQmF0dGxlU3RhcnRIABIvCgxiYXR0bGVfaW5wdXQYOCABKAsyFy51bmJvdW5kLnYxLkJhdHRsZUlucHV0SAASNQoPYmF0dGxlX2NoZWNrc3VtGDkgASgLMhoudW5ib3VuZC52MS5CYXR0bGVDaGVja3N1bUgAEjEKDWJhdHRsZV9yZXN1bHQYOiABKAsyGC51bmJvdW5kLnYxLkJhdHRsZVJlc3VsdEgAEi8KDGJhdHRsZV9hYm9ydBg7IAEoCzIXLnVuYm91bmQudjEuQmF0dGxlQWJvcnRIABIxCg1iYXR0bGVfcmVzdW1lGDwgASgLMhgudW5ib3VuZC52MS5CYXR0bGVSZXN1bWVIABIxCg1iYXR0bGVfc3RhdHVzGD0gASgLMhgudW5ib3VuZC52MS5CYXR0bGVTdGF0dXNIAEIJCgdwYXlsb2FkYgZwcm90bzM',
 		[
+			file_unbound_v1_battle,
 			file_unbound_v1_campaign,
 			file_unbound_v1_overworld,
 			file_unbound_v1_room,
@@ -176,6 +192,90 @@ export type Envelope = Message<'unbound.v1.Envelope'> & {
 				 */
 				value: CampaignAck;
 				case: 'campaignAck';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleRequest battle_request = 50;
+				 */
+				value: BattleRequest;
+				case: 'battleRequest';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleAccept battle_accept = 51;
+				 */
+				value: BattleAccept;
+				case: 'battleAccept';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleDecline battle_decline = 52;
+				 */
+				value: BattleDecline;
+				case: 'battleDecline';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleCancel battle_cancel = 53;
+				 */
+				value: BattleCancel;
+				case: 'battleCancel';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattlePrepare battle_prepare = 54;
+				 */
+				value: BattlePrepare;
+				case: 'battlePrepare';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleStart battle_start = 55;
+				 */
+				value: BattleStart;
+				case: 'battleStart';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleInput battle_input = 56;
+				 */
+				value: BattleInput;
+				case: 'battleInput';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleChecksum battle_checksum = 57;
+				 */
+				value: BattleChecksum;
+				case: 'battleChecksum';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleResult battle_result = 58;
+				 */
+				value: BattleResult;
+				case: 'battleResult';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleAbort battle_abort = 59;
+				 */
+				value: BattleAbort;
+				case: 'battleAbort';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleResume battle_resume = 60;
+				 */
+				value: BattleResume;
+				case: 'battleResume';
+		  }
+		| {
+				/**
+				 * @generated from field: unbound.v1.BattleStatus battle_status = 61;
+				 */
+				value: BattleStatus;
+				case: 'battleStatus';
 		  }
 		| { case: undefined; value?: undefined };
 };

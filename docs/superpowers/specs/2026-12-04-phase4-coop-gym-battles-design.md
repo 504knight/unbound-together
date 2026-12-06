@@ -28,7 +28,7 @@ This is the project's core promise. Today it exists only between two windows on 
 - **By the guest's own rules (owner, after the builder check).** The guest's Pokémon get exactly the EXP the guest's own game would give:
   - no "traded Pokémon" bonus, which CFRU's `IsTradedMon` would give them in the host's game because their OT isn't the host;
   - the guest's own level cap (`IsAffectedByHardLevelCap`, which follows that player's progress);
-  - the guest's own Exp. Share setting.
+  - ~~the guest's own Exp. Share setting~~. **Changed by the owner, 2026-12-05:** the guest's Pokémon follow the host's Exp. Share setting, because the engine runs the Exp. Share step only when the host's is on (E7).
     The host's Pokémon get what the host's game would give them in a tag battle.
 - **A healthy Pokémon stays home (owner, after the builder check).** The picker always leaves the guest at least one healthy Pokémon out of the battle, so the guest never comes home with no Pokémon able to fight. A guest with only one healthy Pokémon can't join, and the prompt says why.
 - **Only wins together are shared.** When the partner is online, talking to a gym leader offers "Fight together?". If they decline, are offline or don't answer, the host fights alone as normal, and that win is the host's only.
@@ -110,7 +110,7 @@ host talks to a gym leader
           guest sees "<host> wants to fight Leader X together — Join / Not now"
           ├ decline / 30 s timeout ──▶ host resumes solo
           └ join (at the guest's next safe point) ──▶ guest picks 1–3 Pokémon, one healthy stays home
-               ──▶ BattlePrepare (their structs, plus the guest's level cap and Exp. Share setting)
+               ──▶ BattlePrepare (their structs, plus the guest's level cap and game-clear flag)
                host validates the structs, converts (DOUBLE|INGAME_PARTNER), injects slots 3–5,
                runs to the first frame bank 2 is handed over, saves state ──▶ BattleStart{state}
                guest saves its own state (the stash), loads the host's, sets the same clock
@@ -183,7 +183,7 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - The prompt appears wherever the guest is. Join takes effect at the guest's next safe point (`isSafePoint`), so the stash is never taken mid-script.
   - Join stashes the guest's game first: a save state in memory, plus a backup in the existing backup ring.
   - The guest then picks 1–3 healthy Pokémon from their party.
-- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM. Also the guest's level cap and Exp. Share setting: in range, and used only for the guest's slots.
+- **Host validates the guest's structs** before injecting them: length; non-zero personality; species, level and moves in range for this ROM. Also the guest's level cap and game-clear flag: in range, and used only for the guest's slots. The host recomputes what it can rather than trusting the guest's numbers.
 - **During the battle:**
   - the turn banner;
   - "Items come from <host>'s bag";
@@ -191,8 +191,8 @@ Every pause, wait and failure has a visible line of text, on the host's screen a
   - "<partner> disconnected — waiting (12 s)…" during a grace period.
 - **End.**
   - Both phones read slots 3–5 and `gBattleOutcome` on the first frame the outcome is non-zero, as the lab does. The guest phone stops there.
-  - **The host continues** in its own game. Before the engine's post-battle evolution check, the host clears bits 3–5 of `gLeveledUpInBattle`, so that a guest Pokémon's level-up can't evolve the host's own restored slot 3–5 Pokémon. This is a host-only write after the guest has stopped, so it can't desync. The address is unverified today: the builder verifies it.
-  - **The guest,** after `COMPLETED`: restores the stash, writes back its Pokémon with the existing personality + OT ID matching (whole structs, so EXP, level, moves and HP come along), then handles evolution (§5).
+  - **The host continues** in its own game. Before the engine's post-battle evolution check, the host clears bits 3–5 of `gLeveledUpInBattle`, so that a guest Pokémon's level-up can't evolve the host's own restored slot 3–5 Pokémon. This is a host-only write after the guest has stopped, so it can't desync. _Spike result: the address is verified, and in the tested path the engine already drops bit 3 when it restores the host's slots (E8). The clear stays as a defence._
+  - **The guest,** after `COMPLETED`: restores the stash, writes back its Pokémon with the existing personality + OT ID matching (whole structs, so EXP, level, moves and HP come along), then handles evolution (§5). _Spike result: the guest's client starts the evolution scene itself with the E8 trigger, for each of its Pokémon that levelled up and can evolve._
   - **After `FAILED` or `DISCONNECTED`:** the guest restores the stash and writes nothing. The host restores its pre-conversion state only if the battle hadn't reached its outcome; after the outcome it keeps its own result as a solo battle.
 - **Safe-point rules (ADR 0005):** everything that decides or writes uses `readBytes`, and nothing cosmetic runs during the battle.
 
@@ -223,6 +223,46 @@ Each spike ends with evidence rows in `address-verification.md` or `battle-spike
 ### 6. Protocol
 
 New messages in `packages/protocol/proto/unbound/v1/battle.proto`, all reliable and ordered: `BattleRequest`, `BattleAccept`, `BattleDecline`, `BattleCancel`, `BattlePrepare`, `BattleStart`, `BattleInput`, `BattleChecksum`, `BattleResult`, `BattleAbort`, `BattleStatus` (server → clients). The fields follow §2–4. The builder fixes the exact shapes, and the generated TS and Go are committed as usual.
+
+## Spike results (2026-12-05)
+
+The evidence is in `docs/research/battle-spike.md` (E7–E11), `guest-exp.md`, `gym-leaders.md` and `address-verification.md`. **The writes these answers need are collected in [ADR 0006](../../adr/0006-coop-battle-memory-writes.md), accepted by the owner on 2026-12-05. No spike so far needs a ROM patch, but most answers were seen once, on lab stand-ins. Each item says what it was seen on.** The memory writes below go beyond ADR 0001's, so per Constraints they need an ADR and the owner's agreement before slice 1 builds them.
+
+1. **Guest EXP: works on 1 battle (E7: Kelly, 1 guest Pokémon in slot 3, guest rules identical to the host's).**
+   - Each frame, the client keeps CFRU's EXP loop running past slot 2 and replaces the amount for each guest slot with `guestExpGain`, the guest's own rules: no trade bonus, the guest's cap, Exp. Share and game-clear bonuses. It also rewrites the number in the "gained N Exp. Points" message.
+   - Only the trade bonus was really tested: the stand-in guest's cap, Exp. Share and game-clear flag were the host's.
+   - **The Exp. Share pass runs only if the host's Exp. Share is on.** **Owner decision (2026-12-05):** the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag, so a pass that runs always pays out.
+   - Spotting each award relies on the loop's state changing between frames; seen for slot 3 only. Slots 4–5 need a rerun with 3 guest Pokémon.
+   - Host gains: one host Pokémon's matched the formula; a with/without comparison is still to do. There's no battery write.
+   - A two-window run had 0 desyncs, and the guest's Pokémon levelled up.
+   - **Open:**
+     - the move-learn prompt (needs `guest-levelup.state`);
+     - the "could have evolved" bonus (the evolution reader from spike 2);
+     - the Lucky Egg item ID.
+2. **Guest evolution: works on 1 species (E8: Gible → Gabite, forced from `overworld.state`).**
+   - In the guest's own game after write-back, the client adds the evolution scene's start task (`Task_BeginEvolutionScene`), sets the after-scene callback to `CB2_ReturnToField`, and switches callback2.
+   - The scene, cancelling with B, walking, saving and reloading all pass.
+   - **Open:** a port of `GetEvolutionTargetSpecies` for evolution methods other than level (friendship, items, time). No fallback such as "evolve at the next level-up" is needed.
+3. **Gym leader table: done, from the ROM only** (`lib/campaign/gym-leaders.ts`). Each leader has 4 trainer IDs, picked by difficulty (var 0x50DF). All 8 are static-only so far. Gym 1's runtime check waits for `gym1-before.state`.
+4. **Party edge cases: E9, on lab stand-ins** because the fixtures don't exist yet.
+   - Passes, once each:
+     - a 6-Pokémon host (made of copies, so the order check is weak);
+     - a 3-Pokémon guest's write-back;
+     - a loss with a 2-Pokémon host (outcome 2, normal whiteout, fainted guest Pokémon written back);
+     - gym 1 can be a two-on-two (ROM).
+   - **Owner decision: who picks the guest's replacement** when its active Pokémon faints. On the player controller the party menu refuses the guest's own Pokémon, which is a softlock.
+     - (a) Unbound's partner AI picks. Works today.
+     - (b) The guest picks, and the client writes the answer. Untried.
+     - (c) A ROM patch.
+     - **Owner decision (2026-12-05): (b).** Spiked in E9b. The client gives bank 2 back to Unbound's partner controller after the faint and writes the guest's pick to `gBattleStruct->switchoutIndex[0]`, which that controller already honours. It worked in 3 solo runs and 1 two-window run (4,507 frames, 0 desyncs). Mid-turn requests (U-turn, Baton Pass, Eject Button) are handled by routing bank 2's commands (E9c; faint, U-turn and Baton Pass run, the rest by source), under ADR 0006 amendment 1. **Owner (2026-12-05):** accepted; the guest also picks mid-turn replacements.
+5. **Guest identity: the name works on 1 battle, the back sprite doesn't (E10).**
+   - The name is rewritten in the battle text buffer, with no save write. The host's vars are byte-identical afterwards. Solo run only, not two-window.
+   - Where Unbound keeps its partner's identity is unknown: CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var. The name was found by matching the host's rival name, which is what was printed.
+   - The back sprite has no RAM-only way yet; recheck once the partner's source is found. Slice 1 shows the host's save's partner sprite, as planned, and the fix is backlogged.
+6. **Phone speed: desktop done, phones pending (E11).**
+   - Mac Chrome: per step p95 6.8–7.0 ms (two runs).
+   - The 24 fps didn't come back in three scripted two-window runs.
+   - **Owner:** run `/dev/bench` on both iPhones. If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
 
 ## Constraints
 

@@ -2,12 +2,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { isLocalDevRequest } from './src/lib/dev/local-request.ts';
 
 /**
  * Dev-only convenience: serves the developer's own local files (UT_ROM_PATH at
  * /__dev/rom, UT_SAVE_PATH at /__dev/save, UT_FIXTURE_DIR/<name>.state at
  * /__dev/fixture/<name>.state) so automated browser checks can run
- * without a file picker. `apply: 'serve'` keeps it out of builds; loopback only.
+ * without a file picker. `apply: 'serve'` keeps it out of builds. Only a browser on this
+ * machine is served: a proxy such as `cloudflared` or `tailscale serve` is refused (`isLocalDevRequest`).
  */
 function devFiles(): Plugin {
 	const routes: Record<string, string> = {
@@ -22,11 +24,10 @@ function devFiles(): Plugin {
 			server.middlewares.use('/__dev/fixture', (req, res) => {
 				const dir = process.env.UT_FIXTURE_DIR;
 				const name = (req.url ?? '').replace(/^\//, '').split('?')[0];
-				const ip = req.socket.remoteAddress ?? '';
 				if (
 					!dir ||
 					!/^[a-z0-9-]+\.state$/.test(name) ||
-					!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) ||
+					!isLocalDevRequest(req.socket.remoteAddress ?? '', req.headers) ||
 					!existsSync(`${dir}/${name}`)
 				) {
 					res.statusCode = 404;
@@ -38,8 +39,7 @@ function devFiles(): Plugin {
 			for (const [route, envVar] of Object.entries(routes)) {
 				server.middlewares.use(route, (req, res) => {
 					const path = process.env[envVar];
-					const ip = req.socket.remoteAddress ?? '';
-					if (!path || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+					if (!path || !isLocalDevRequest(req.socket.remoteAddress ?? '', req.headers)) {
 						res.statusCode = 404;
 						return res.end();
 					}
@@ -72,11 +72,15 @@ export default defineConfig({
 	],
 	server: {
 		headers: crossOriginIsolation,
+		// UT_DEV_HOST: a tunnel host name to accept (play-dev.lballard.com), for dev-only checks on
+		// a phone (docs/testing/remote-play.md). The /__dev/* file routes still refuse it.
+		allowedHosts: process.env.UT_DEV_HOST ? [process.env.UT_DEV_HOST] : [],
 		// The workspace emulator package lives outside apps/web; its .wasm is fetched by URL,
 		// not imported, so Vite's file allowlist must include it explicitly.
 		fs: { allow: ['../../packages/mgba-wasm/dist'] },
 		// The Go server (apps/server, PORT 8080) serves the WebSocket API in development.
-		proxy: { '/ws': { target: 'ws://127.0.0.1:8080', ws: true } }
+		// UT_SERVER_PORT: a second server for a second checkout (default 8080).
+		proxy: { '/ws': { target: `ws://127.0.0.1:${process.env.UT_SERVER_PORT ?? '8080'}`, ws: true } }
 	},
 	preview: { headers: crossOriginIsolation },
 	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;

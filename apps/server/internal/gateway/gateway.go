@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
+	"unbound-together/server/internal/battle"
 	"unbound-together/server/internal/campaign"
 	pb "unbound-together/server/internal/pb/unbound/v1"
 	"unbound-together/server/internal/room"
@@ -45,8 +46,10 @@ type Gateway struct {
 	sessions  *session.Store
 	rooms     *room.Rooms
 	campaigns *campaign.Log
-	now       func() time.Time
-	origins   []string
+	// battleStore may be nil (no battle history kept).
+	battleStore *battle.Store
+	now         func() time.Time
+	origins     []string
 
 	mu    sync.Mutex
 	conns map[string]*conn // by user ID: one live connection per player
@@ -54,6 +57,11 @@ type Gateway struct {
 	// enqueue, a resume's replay, and switching a session between connections. Holding it
 	// across a resume means no live message can overtake the replay or fall between them.
 	sendMu sync.Mutex
+
+	// bmu guards battles: at most one battle per room, by room ID. Held while a battle
+	// step's effects are sent, so relayed inputs keep their order.
+	bmu     sync.Mutex
+	battles map[string]*battle.Battle
 }
 
 type conn struct {
@@ -75,8 +83,10 @@ func (c *conn) close(code websocket.StatusCode, reason string) {
 
 // New returns the /ws handler. origins are extra allowed Origin host patterns
 // (same-origin is always allowed), e.g. a LAN address for phone testing.
-func New(log *slog.Logger, us *users.Store, sessions *session.Store, rooms *room.Rooms, campaigns *campaign.Log, now func() time.Time, origins []string) *Gateway {
-	return &Gateway{log: log, users: us, sessions: sessions, rooms: rooms, campaigns: campaigns, now: now, origins: origins, conns: map[string]*conn{}}
+func New(log *slog.Logger, us *users.Store, sessions *session.Store, rooms *room.Rooms, campaigns *campaign.Log,
+	battles *battle.Store, now func() time.Time, origins []string) *Gateway {
+	return &Gateway{log: log, users: us, sessions: sessions, rooms: rooms, campaigns: campaigns, battleStore: battles,
+		now: now, origins: origins, conns: map[string]*conn{}, battles: map[string]*battle.Battle{}}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +113,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	other := NewBucket(otherRate, otherBurst, g.now)
 	presenceAbuse := NewBucket(abuseFactor*presenceRate, abuseFactor*presenceRate*abuseWindow, g.now)
 	otherAbuse := NewBucket(abuseFactor*otherRate, abuseFactor*otherRate*abuseWindow, g.now)
+	battleLimit := NewBucket(battleRate, battleBurst, g.now)
+	battleAbuse := NewBucket(abuseFactor*battleRate, abuseFactor*battleRate*abuseWindow, g.now)
 	var lastLimited time.Time
 
 	for {
@@ -111,8 +123,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit, abuse := other, otherAbuse
-		if env.GetPlayerState() != nil {
+		switch {
+		case env.GetPlayerState() != nil:
 			limit, abuse = presence, presenceAbuse
+		case isBattleTraffic(env):
+			limit, abuse = battleLimit, battleAbuse
 		}
 		if !abuse.Allow() {
 			c.close(websocket.StatusPolicyViolation, "rate limit")
@@ -187,6 +202,7 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 		case inRoom:
 			g.broadcastState(u.ID)
 			g.pushCampaign(ctx, u.ID)
+			g.battlePresence(ctx, u.ID, true, true)
 		}
 		return c, nil
 	}
@@ -218,6 +234,7 @@ func (g *Gateway) authenticate(ctx context.Context, ws *websocket.Conn, env *pb.
 	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: sess.UserID, Online: true}}})
 	}
+	g.battlePresence(ctx, sess.UserID, true, false)
 	return c, nil
 }
 
@@ -258,6 +275,9 @@ func (g *Gateway) disconnect(c *conn) {
 	g.sendMu.Unlock()
 	for _, id := range notify {
 		g.sendReliable(id, &pb.Envelope{Payload: &pb.Envelope_MemberPresence{MemberPresence: &pb.MemberPresence{UserId: c.sess.UserID, Online: false}}})
+	}
+	if current {
+		g.battlePresence(context.Background(), c.sess.UserID, false, false)
 	}
 }
 
@@ -314,12 +334,19 @@ func (g *Gateway) dispatch(ctx context.Context, c *conn, env *pb.Envelope) {
 		case err != nil:
 			g.log.Error("campaign ack", "err", err)
 		}
+	case *pb.Envelope_BattleRequest:
+		g.requestBattle(ctx, c, p.BattleRequest)
+	case *pb.Envelope_BattleAccept, *pb.Envelope_BattleDecline, *pb.Envelope_BattleCancel, *pb.Envelope_BattlePrepare,
+		*pb.Envelope_BattleStart, *pb.Envelope_BattleInput, *pb.Envelope_BattleChecksum, *pb.Envelope_BattleResult,
+		*pb.Envelope_BattleAbort, *pb.Envelope_BattleResume:
+		g.handleBattle(ctx, c, env)
 	case *pb.Envelope_RoomLeave:
 		partner, hadPartner := g.rooms.Partner(id)
 		if _, _, inRoom := g.rooms.StateFor(id); !inRoom {
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_NOT_IN_ROOM, "not in a room")
 			return
 		}
+		g.leaveBattle(ctx, id)
 		if err := g.rooms.Leave(ctx, id); err != nil {
 			g.log.Error("leave room", "err", err)
 			g.sendError(c, pb.ErrorCode_ERROR_CODE_BAD_MESSAGE, "could not leave")
@@ -371,6 +398,11 @@ func (g *Gateway) Emit(ctx context.Context, roomCode, eventID, recipeID string) 
 	if err != nil {
 		return campaign.Event{}, false, err
 	}
+	return g.emitTo(ctx, campaignID, members, eventID, recipeID)
+}
+
+// emitTo records a campaign event and, if it is new, sends it to members.
+func (g *Gateway) emitTo(ctx context.Context, campaignID string, members []string, eventID, recipeID string) (campaign.Event, bool, error) {
 	e, created, err := g.campaigns.Append(ctx, campaignID, eventID, recipeID)
 	if err != nil || !created {
 		return e, created, err

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { APP_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import type { GbaButton } from '#lib/emulator/types.ts';
+	import { HeldKeys } from '#lib/input/held-keys.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 	import { prepareRom } from '#lib/rom/intake.ts';
 	import { UNBOUND_2_1_1_1 } from '#lib/rom/profiles.ts';
@@ -20,12 +22,19 @@
 	import { GYM_RECIPES } from '#lib/campaign/recipes.ts';
 	import { isSafePoint } from '#lib/game/safe-point.ts';
 	import { RoomController } from '#lib/coop/room.svelte.ts';
+	import { BattleClient } from '#lib/coop/battle-client.svelte.ts';
+	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
+	import { candidate } from '#lib/game/symbols.ts';
+	import BattleBanner from '#lib/ui/BattleBanner.svelte';
+	import BattlePicker from '#lib/ui/BattlePicker.svelte';
+	import BattlePrompt from '#lib/ui/BattlePrompt.svelte';
+	import SwitchPicker from '#lib/ui/SwitchPicker.svelte';
 	import { readPlayerState, StepTimer } from '#lib/game/player-state.ts';
 	import { SpriteReader } from '#lib/game/sprite-ref.ts';
 	import { TintTracker } from '#lib/game/scene-tint.ts';
 	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = APP_ROM_NAME;
 
 	type Mode = 'starting' | 'setup' | 'ready' | 'playing';
 	let mode: Mode = $state('starting');
@@ -41,6 +50,9 @@
 	let saveInput: HTMLInputElement;
 	const core = new MgbaCore();
 	let room: RoomController | null = $state(null);
+	let battle: BattleClient | null = $state(null);
+	/** Keys held on the touch controls and keyboard: they reach a co-op battle as key words. */
+	const held = new HeldKeys(core, () => battle?.running ?? false);
 	let joinCode = $state('');
 	let campaignState: ApplierState | null = $state(null);
 	// DEV only: apply recipes that are still 'candidate' (docs/research/gym-recipes.md).
@@ -82,13 +94,39 @@
 			storage: localStorage
 		});
 		room = new RoomController(net, now);
+		const roomRef = room;
+		battle = new BattleClient({
+			emu: core,
+			net,
+			me: () => ({
+				userId: roomRef.userId,
+				name:
+					roomRef.members.find((m) => m.userId === roomRef.userId)?.displayName ??
+					localStorage.getItem('ut-name') ??
+					''
+			}),
+			partner: () =>
+				roomRef.partner
+					? {
+							userId: roomRef.partner.userId,
+							name: roomRef.partner.displayName,
+							online: roomRef.partner.online
+						}
+					: null,
+			now,
+			keys: () => held.mask,
+			backup: addBackup,
+			...devBattleFlags()
+		});
+		startBattleLoop();
 		const readMem = (a: number, n: number) => core.readBytes(a, n);
 		room.useCampaign(
 			() =>
 				new CampaignApplier({
 					read: readMem,
 					write: (a, d) => core.writeBytes(a, d),
-					isSafe: () => mode === 'playing' && !paused && isSafePoint(readMem),
+					isSafe: () =>
+						mode === 'playing' && !paused && (battle?.idle ?? true) && isSafePoint(readMem),
 					backup: async () => {
 						const save = core.exportSave();
 						if (save) await addBackup(save, 'before-recipe');
@@ -110,6 +148,74 @@
 		stopCampaign = () => clearInterval(campaignTimer);
 	});
 	let stopCampaign = () => {};
+
+	/**
+	 * The co-op battle's frame loop: free-running, each display frame lets the battle client
+	 * look for a gym leader (host) or a safe point (guest); while a battle runs it steps the
+	 * game instead (ADR 0005: deciding reads only, nothing cosmetic).
+	 */
+	let battleRaf = 0;
+	let battleStepping = false;
+	function startBattleLoop() {
+		// Dev only: two players in two tabs of one desktop window, where one tab is always hidden
+		// and gets no animation frames. A message-channel tick (about 60 Hz) stands in while hidden.
+		const hiddenTick = import.meta.env.DEV ? new MessageChannel() : null;
+		let hiddenLast = 0;
+		let generation = 0;
+		const next = () => {
+			const g = ++generation;
+			if (hiddenTick && document.hidden) {
+				hiddenTick.port1.onmessage = () => {
+					if (g !== generation) return;
+					if (performance.now() - hiddenLast < 16) return void hiddenTick.port2.postMessage(0);
+					hiddenLast = performance.now();
+					frame();
+				};
+				hiddenTick.port2.postMessage(0);
+			} else battleRaf = requestAnimationFrame(() => g === generation && frame());
+		};
+		if (hiddenTick)
+			document.addEventListener('visibilitychange', () => {
+				if (document.hidden) next(); // a queued animation frame would never come
+			});
+		const frame = () => {
+			next();
+			if (!battle || mode !== 'playing') return;
+			// A battle under way keeps stepping to its end even if the room went away.
+			if (!room?.code && battle.idle) return;
+			if (!battle.running) return battle.onDisplayFrame();
+			if (battleStepping) return;
+			battleStepping = true;
+			battle
+				.tickBattle()
+				.catch((e: unknown) => flash(`Battle error: ${e instanceof Error ? e.message : String(e)}`))
+				.finally(() => (battleStepping = false));
+		};
+		next();
+	}
+
+	/** Dev-only battle flags (Task 14): `?anyTrainer=1`, `?corruptChecksumAt=<frame>`. */
+	function devBattleFlags(): { anyTrainer?: boolean; corruptChecksumAt?: number } {
+		if (!import.meta.env.DEV) return {};
+		const q = new URLSearchParams(location.search);
+		const corrupt = Number(q.get('corruptChecksumAt'));
+		return {
+			anyTrainer: q.get('anyTrainer') === '1',
+			corruptChecksumAt: Number.isInteger(corrupt) && corrupt > 0 ? corrupt : undefined
+		};
+	}
+
+	/** One line for the Pokémon in a party slot of the game's current memory. */
+	function describeMon(slot: number): string {
+		const bytes = core.readBytes(
+			candidate('gPlayerParty').address + slot * PARTY_MON_SIZE,
+			PARTY_MON_SIZE
+		);
+		const mon = decodePartyMon(bytes);
+		return mon
+			? `Slot ${slot + 1} · Lv ${mon.level} · HP ${mon.hp}/${mon.maxHp}`
+			: `Slot ${slot + 1}`;
+	}
 
 	// The room panel lives in the menu; say "Room closed" on the game screen too.
 	$effect(() => {
@@ -138,6 +244,7 @@
 
 	onDestroy(() => {
 		stopCampaign();
+		cancelAnimationFrame(battleRaf);
 		room?.disconnect();
 		core.dispose();
 	});
@@ -187,8 +294,8 @@
 		}
 	}
 
-	const press = (b: GbaButton) => core.press(b);
-	const release = (b: GbaButton) => core.release(b);
+	const press = (b: GbaButton) => held.press(b);
+	const release = (b: GbaButton) => held.release(b);
 
 	function onKey(e: KeyboardEvent, down: boolean) {
 		const button = KEYBOARD[e.code];
@@ -277,7 +384,8 @@
 		auto: 'In-game save',
 		manual: 'Kept by you',
 		'before-import': 'Before replacing',
-		'before-recipe': 'Before shared progress'
+		'before-recipe': 'Before shared progress',
+		'before-battle': 'Before a co-op battle'
 	};
 
 	// Flush emulator storage when the app is backgrounded (iOS may kill it afterwards).
@@ -294,6 +402,7 @@
 				installAndPlay(new Uint8Array(await (await fetch('/__dev/rom')).arrayBuffer())),
 			__utCore: () => core,
 			__utRoom: () => room,
+			__utBattle: () => battle,
 			__utRomSha1: UNBOUND_2_1_1_1.sha1
 		});
 	}
@@ -358,7 +467,7 @@
 	<div class="console" hidden={mode !== 'playing'}>
 		<div class="screen">
 			<canvas bind:this={canvas} width="240" height="160"></canvas>
-			{#if room?.code && mode === 'playing'}<PartnerOverlay
+			{#if room?.code && mode === 'playing' && !battle?.running}<PartnerOverlay
 					{room}
 					{readSelf}
 					{hidden}
@@ -368,6 +477,33 @@
 				/>{/if}
 			<button class="menu-button" onclick={openMenu} aria-label="Open menu">Menu</button>
 		</div>
+		{#if battle}
+			{@const ui = battle.ui}
+			{#if ui.kind === 'host-waiting' || ui.kind === 'guest-prompt'}
+				<BattlePrompt
+					{ui}
+					onfightalone={() => battle?.fightAlone()}
+					onjoin={() => battle?.accept()}
+					ondecline={() => battle?.decline()}
+				/>
+			{:else if ui.kind === 'guest-picking'}
+				<BattlePicker
+					slots={ui.slots}
+					maxPick={ui.maxPick}
+					describe={describeMon}
+					onpick={(slots: number[]) => battle?.pick(slots)}
+					ondecline={() => battle?.decline()}
+				/>
+			{:else if ui.kind === 'switch-pick'}
+				<SwitchPicker
+					options={ui.options}
+					describe={describeMon}
+					onpick={(slot: number) => battle?.switchPick(slot)}
+				/>
+			{:else if ui.kind !== 'none'}
+				<BattleBanner {ui} ondismiss={() => battle?.dismiss()} />
+			{/if}
+		{/if}
 		<Controls onpress={press} onrelease={release} />
 		{#if message && mode === 'playing'}<p class="toast" role="status">{message}</p>{/if}
 	</div>
@@ -382,7 +518,12 @@
 
 		<button class="row" onclick={togglePause}>{paused ? 'Resume game' : 'Pause game'}</button>
 		<h3>Play together</h3>
-		{#if room}<RoomPanel {room} romSha1={UNBOUND_2_1_1_1.sha1} {joinCode} />{/if}
+		{#if room}<RoomPanel
+				{room}
+				romSha1={UNBOUND_2_1_1_1.sha1}
+				{joinCode}
+				canLeave={battle?.idle ?? true}
+			/>{/if}
 		{#if room?.code && campaignState}<CampaignPanel state={campaignState} />{/if}
 
 		<h3>Save file</h3>

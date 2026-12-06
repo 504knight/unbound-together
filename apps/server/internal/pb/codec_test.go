@@ -64,3 +64,25 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestBattleMessagesRoundTrip(t *testing.T) {
+	for _, in := range []*pb.Envelope{
+		{ProtocolVersion: 1, Payload: &pb.Envelope_BattleInput{BattleInput: &pb.BattleInput{
+			BattleId: "b1", FirstFrame: 120, Keys: []uint32{1, 0, 0x10001}}}},
+		{ProtocolVersion: 1, Payload: &pb.Envelope_BattleStart{BattleStart: &pb.BattleStart{
+			BattleId: "b1", Index: 0, Count: 1, TotalSize: 3, Sha256: make([]byte, 32),
+			EpochMs: 1767225600000, Data: []byte{1, 2, 3}}}},
+	} {
+		b, err := proto.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := &pb.Envelope{}
+		if err := proto.Unmarshal(b, out); err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(in, out) {
+			t.Fatalf("round trip: got %v, want %v", out, in)
+		}
+	}
+}
