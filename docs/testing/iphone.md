@@ -170,7 +170,7 @@ The owner on one iPhone, the partner on the other, on different networks through
 2. **A loss.** Repeat from the `.state`s and lose.
    - Expected: the host whites out as usual; the guest's picked Pokémon come home fainted, the guest stays where it was, and its Pokémon left home are still healthy. "Lost. Your Pokémon are home." on the guest.
 3. **A disconnect past the grace period.** Start a battle, then turn off the guest phone's Wi-Fi and mobile data.
-   - Expected: the host shows "{partner} disconnected — waiting (N s)…" counting down from about 25. At 0: "The battle was called off. Your game is back to just before it." on the host, which is back just before talking to the leader; the next talk starts a solo battle without asking again. When the guest's network returns: the same message, the guest back where it was. Menu → Backups on the guest lists "Before a co-op battle". No badge on either side.
+   - Expected: the host shows "{partner} disconnected — waiting (N s)…" counting down from about 25. At 0: "The battle was called off. Your game is back to just before it." on the host, whose game goes back to the start of the battle, which then goes on as a solo battle without asking again. When the guest's network returns: the same message, the guest back where it was. Menu → Backups on the guest lists "Before a co-op battle". No badge on either side.
 4. **A forced mismatch.** Dev build only, through the `play-dev` route ([remote-play.md](remote-play.md)): both phones open `https://play-dev.lballard.com`, the guest with `?corruptChecksumAt=120`; start a battle.
    - Expected: both phones stop near frame 120 with the called-off message and are back before the battle; the server's `battles` row says FAILED.
 

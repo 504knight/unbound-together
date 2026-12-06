@@ -68,6 +68,11 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
 - [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` under the app's ROM name (E8). Check the app's backups on that origin, and clear the save if the app should start fresh. The co-op lab and the bench now use their own ROM name (`lab.gba`), so this can't happen again.
 
+## From the slice 1 desktop run (2026-12-05)
+
+- [ ] **Tell a reloaded guest its battle was called off.** A guest that reloads mid-battle starts from its own save, which is right, but sees no message (`battle-spike.md`, "Slice 1 desktop run").
+- [ ] **Name the opponent in the prompt.** The host and guest prompts say "the gym leader"; once gym leaders are verified, name them (Mirskle for gym 1).
+
 ## Waiting on the owner: test later (2026-12-05)
 
 Things only the owner can do. Each points to where its steps are.

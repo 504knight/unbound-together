@@ -426,3 +426,24 @@ That choice is the owner's.
 | 281   | 0xC                | `BattleMainCB2` | 2                          |
 
 So the host detects a setup as TRAINER set and IS_MASTER clear: a window of about 106 frames here, longer than the 80 frames late conversion was proven for. The opponent is written about 150 frames earlier, so it is current by then.
+
+## Slice 1 desktop run (Task 14, 2026-12-05)
+
+**How.** The shipped app, not the lab: two tabs of the dev build (`localhost:5174?anyTrainer=1` as host Misty, `127.0.0.1:5174` as guest Ash) in one room, against the real Go server (`UT_DEV_ANY_TRAINER=1`, its own Postgres database). The host loads `host-trainer.state` and walks into Picnicker Kelly's sight; the guest loads `overworld.state` (two healthy Pokémon, so it picks one). Both press A every 160 ms through the app's keyboard path. Kelly is gym 0 here, so no campaign event is expected.
+
+**Bugs the first runs found** (each fixed test-first on this branch):
+
+1. **An offer on the plain overworld.** Every save keeps TRAINER | IS_MASTER (0xC) after a trainer battle, so TRAINER alone offered a battle at once, and the "offered" latch never reset. Detection now needs TRAINER without IS_MASTER (E12 addendum).
+2. **Checksum mismatch at frame 660.** A key release went to the core between the session's `setKeys` and its frame, changing that phone's frame only. During a battle the keys now reach the game through key words alone.
+3. **The guest stuck before the end.** The host sent its result before its last input batch; the server, already RESOLVING, refused the batch, and the guest never reached the end frame. The session now flushes first, and the server relays input while RESOLVING.
+
+**Results after the fixes:**
+
+| Run                                                                            | Server row                                     | Host                                                                                                        | Guest                                                                                                                             |
+| ------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Win                                                                            | COMPLETED, outcome 1, gym 0; no campaign event | "Won together!"; party slots 3–6 empty; back on `CB2_Overworld`                                             | "Won together!"; the picked Pokémon written back, EXP 1009 → 1151, HP 36 → 34; the one left home unchanged; back on the overworld |
+| Disconnect past the grace (guest's socket closed, reconnects refused for 35 s) | DISCONNECTED, "guest disconnected"             | countdown from 25 s, then called off; rolled back to the setup, which goes on as a solo battle; party clean | on reconnecting, called off; party byte-identical to before; overworld                                                            |
+| Reload within the grace (guest page reloaded mid-battle)                       | FAILED, "reloaded"                             | called off, rolled back                                                                                     | the reloaded page starts from its own save (correct), but shows no message                                                        |
+| Forced mismatch (`?corruptChecksumAt=120` on the guest)                        | FAILED, "checksum mismatch at frame 120"       | called off, rolled back, party clean                                                                        | called off, party byte-identical to before                                                                                        |
+
+**The instrumented win:** both sides ended on frame 2728 with outcome 1; each sent 46 checksums (every 60 frames and the end frame), all equal. The worst stall while running (no frame advanced between two display frames) was 37 ms on the host and 36 ms on the guest, on one desktop with a local server. Phone and remote numbers are the owner's run (Task 15).
