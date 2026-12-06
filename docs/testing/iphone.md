@@ -37,7 +37,7 @@ The mkcert root CA can sign certificates for any site, so keep `rootCA-key.pem` 
 
 ## Option B: an HTTPS tunnel
 
-Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`TLS_KEY` line. Then a tunnel such as `cloudflared tunnel --url http://localhost:8080` or Tailscale Serve gives a public or tailnet HTTPS URL with no certificate setup. The app is served through that provider. ROMs and saves still never leave the phone, since they are read locally in the browser. Prefer Tailscale Serve (tailnet-only) over a public quick tunnel. To play with someone on another network, follow [remote-play.md](remote-play.md).
+Run the server as in Option A, but with `PORT=8080` and without the `TLS_CERT`/`TLS_KEY` line. Then a tunnel gives an HTTPS URL with no certificate setup. ROMs and saves still never leave the phone, since they are read locally in the browser. Use the Cloudflare Tunnel behind Cloudflare Access in [remote-play.md](remote-play.md), which also covers playing with someone on another network; don't use an unprotected quick tunnel (`cloudflared tunnel --url`), which anyone with the link can open.
 
 ## Device checklist (Phase 1 exit)
 
@@ -146,9 +146,9 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 
 `/dev/bench` exists only on the dev server (`vite dev`), not in the build `remote-play.md` serves. To reach it from a phone:
 
-1. On the Mac, start the dev server with your Tailscale name allowed: `UT_DEV_HOST=<mac-name>.<tailnet-name>.ts.net pnpm --filter web dev`.
-2. `tailscale serve --bg 5173`. Turn it off afterwards with `tailscale serve --https=443 off`.
-3. On the phone, open `https://<mac-name>.<tailnet-name>.ts.net/dev/bench`.
+1. Set up the optional `play-dev` route in [remote-play.md](remote-play.md) (step 4, and add it to the Access application).
+2. On the Mac, start the dev server with that name allowed: `UT_DEV_HOST=play-dev.lballard.com pnpm --filter web dev`, and the tunnel as in remote-play.md.
+3. On the phone, open `https://play-dev.lballard.com/dev/bench`.
 4. Pick **ROM**: the phone's own copy of the game. The dev server never sends your ROM or fixtures to another device; its `/__dev/*` routes refuse anything that isn't a browser on the Mac itself.
 5. Pick **State file**: a `.state` taken in a trainer battle, for example `trainer-battle.state` AirDropped from the Mac. It holds your game's progress, not the ROM.
 6. Press **Run bench** and copy both lines here.
@@ -160,7 +160,7 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 
 ## Co-op gym battle (pending, Phase 4 slice 1)
 
-The owner on one iPhone, the partner on the other, on different networks over Tailscale (`remote-play.md`). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon. Take a `.state` on each phone before each run if you want to repeat it.
+The owner on one iPhone, the partner on the other, on different networks through the Cloudflare Tunnel ([remote-play.md](remote-play.md)). Production build with Postgres; both players in one room. The host stands just before gym 1's leader (Mirskle) with a saved game; the guest has at least two healthy Pokémon. Take a `.state` on each phone before each run if you want to repeat it.
 
 1. **Win together.** The host talks to the leader.
    - Expected: the host's game pauses with "Waiting for {partner}… Fight alone"; the guest sees "{host} wants to fight Mirskle together." with Join and Not now.
@@ -171,7 +171,7 @@ The owner on one iPhone, the partner on the other, on different networks over Ta
    - Expected: the host whites out as usual; the guest's picked Pokémon come home fainted, the guest stays where it was, and its Pokémon left home are still healthy. "Lost. Your Pokémon are home." on the guest.
 3. **A disconnect past the grace period.** Start a battle, then turn off the guest phone's Wi-Fi and mobile data.
    - Expected: the host shows "{partner} disconnected — waiting (N s)…" counting down from about 25. At 0: "The battle was called off. Your game is back to just before it." on the host, which is back just before talking to the leader; the next talk starts a solo battle without asking again. When the guest's network returns: the same message, the guest back where it was. Menu → Backups on the guest lists "Before a co-op battle". No badge on either side.
-4. **A forced mismatch.** Dev build only: open the guest with `?corruptChecksumAt=120`, start a battle.
+4. **A forced mismatch.** Dev build only, through the `play-dev` route ([remote-play.md](remote-play.md)): both phones open `https://play-dev.lballard.com`, the guest with `?corruptChecksumAt=120`; start a battle.
    - Expected: both phones stop near frame 120 with the called-off message and are back before the battle; the server's `battles` row says FAILED.
 
 | Check                          | Result |

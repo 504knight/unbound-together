@@ -9,7 +9,7 @@ import { isLocalDevRequest } from './src/lib/dev/local-request.ts';
  * /__dev/rom, UT_SAVE_PATH at /__dev/save, UT_FIXTURE_DIR/<name>.state at
  * /__dev/fixture/<name>.state) so automated browser checks can run
  * without a file picker. `apply: 'serve'` keeps it out of builds. Only a browser on this
- * machine is served: a proxy such as `tailscale serve` is refused (`isLocalDevRequest`).
+ * machine is served: a proxy such as `cloudflared` or `tailscale serve` is refused (`isLocalDevRequest`).
  */
 function devFiles(): Plugin {
 	const routes: Record<string, string> = {
@@ -72,8 +72,8 @@ export default defineConfig({
 	],
 	server: {
 		headers: crossOriginIsolation,
-		// UT_DEV_HOST: a ts.net name to accept, for running /dev/bench on a phone through
-		// `tailscale serve` (docs/testing/iphone.md). The /__dev/* file routes still refuse it.
+		// UT_DEV_HOST: a tunnel host name to accept (play-dev.lballard.com), for dev-only checks on
+		// a phone (docs/testing/remote-play.md). The /__dev/* file routes still refuse it.
 		allowedHosts: process.env.UT_DEV_HOST ? [process.env.UT_DEV_HOST] : [],
 		// The workspace emulator package lives outside apps/web; its .wasm is fetched by URL,
 		// not imported, so Vite's file allowlist must include it explicitly.

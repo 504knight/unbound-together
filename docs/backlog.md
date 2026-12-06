@@ -76,7 +76,8 @@ Things only the owner can do. Each points to where its steps are.
 - [ ] **Run `/dev/bench` on both iPhones** (`docs/testing/iphone.md`, "Stepped-mode bench"). If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
 - [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
 - [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
-- [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
+- [ ] **Cloudflare Access check** (`remote-play.md`): an approved email gets in, an unlisted one is refused, and `/ws` stays connected through Access on both phones.
+- [ ] **Bind the server to loopback:** an option (e.g. `HOST=127.0.0.1`) so port 8080 isn't open on the local network while the tunnel serves the game (`remote-play.md`, Notes).
 - [x] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes: accepted by the owner, 2026-12-05.
 - [x] **Agree ADR 0006 amendment 1:** accepted by the owner, 2026-12-05, with the guest picking mid-turn replacements too.
 
