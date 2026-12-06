@@ -242,7 +242,9 @@ func (b *Battle) Start(userID string, m *pb.BattleStart, now time.Time) (Effects
 }
 
 func (b *Battle) Input(userID string, m *pb.BattleInput) (Effects, error) {
-	r, err := b.sender(userID, nil, b.State == pb.BattleState_BATTLE_STATE_ACTIVE)
+	// RESOLVING too: a phone that is behind still sends its last words after its partner's result.
+	r, err := b.sender(userID, nil, b.State == pb.BattleState_BATTLE_STATE_ACTIVE ||
+		b.State == pb.BattleState_BATTLE_STATE_RESOLVING)
 	if err != nil {
 		return Effects{}, err
 	}

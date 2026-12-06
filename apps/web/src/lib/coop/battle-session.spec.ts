@@ -19,7 +19,8 @@ function setup(me: Side, o: Opts = {}) {
 	const sent = {
 		inputs: [] as [number, number[]][],
 		sums: [] as [number, string][],
-		results: [] as object[]
+		results: [] as object[],
+		order: [] as string[]
 	};
 	const keys: number[] = [];
 	const hooks: [number, number][] = [];
@@ -41,9 +42,15 @@ function setup(me: Side, o: Opts = {}) {
 		}
 	} as unknown as EmulatorDebug;
 	const transport: BattleTransport = {
-		sendInput: (f, w) => sent.inputs.push([f, [...w]]),
+		sendInput: (f, w) => {
+			sent.inputs.push([f, [...w]]);
+			sent.order.push(`input ${f}+${w.length}`);
+		},
 		sendChecksum: (f, h) => sent.sums.push([f, h]),
-		sendResult: (r) => sent.results.push(r)
+		sendResult: (r) => {
+			sent.results.push(r);
+			sent.order.push('result');
+		}
 	};
 	const session = new BattleSession(me, {
 		emu,
@@ -145,6 +152,16 @@ describe('battle session', () => {
 		const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 		expect(s.sent.results).toEqual([{ outcome: 1, endFrame: 75, slotsSha256: hex }]);
 		expect(s.sent.sums.map(([f]) => f)).toEqual([60, 75]);
+	});
+
+	it('the last input batch goes out before the result (the server takes input only while ACTIVE)', async () => {
+		const s = setup('host', { outcomeAt: 75 });
+		s.session.begin();
+		await ticks(s, 80);
+		const last = s.sent.order.lastIndexOf('result');
+		expect(last).toBe(s.sent.order.length - 1);
+		const covered = s.sent.inputs.reduce((n, [f, w]) => Math.max(n, f + w.length), 0);
+		expect(covered).toBe(75);
 	});
 
 	it('a lying partner stops the session', async () => {

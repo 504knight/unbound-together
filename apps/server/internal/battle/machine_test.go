@@ -402,3 +402,20 @@ func TestAllowAnyTrainerGivesGymZeroAndNeverWins(t *testing.T) {
 		t.Fatalf("state %v won %v", b.State, e.Won)
 	}
 }
+
+func TestInputIsStillAcceptedWhileResolving(t *testing.T) {
+	b := active(t)
+	must(t)(b.Input(host, input(0, 100)))
+	for _, f := range []uint32{60, 100} {
+		must(t)(b.Checksum(host, sum(f, 1)))
+	}
+	must(t)(b.Result(host, result(1, 100), t0))
+	if b.State != pb.BattleState_BATTLE_STATE_RESOLVING {
+		t.Fatalf("state %v", b.State)
+	}
+	// The guest is behind: its last words still reach the host's side of the relay.
+	e := must(t)(b.Input(guest, input(100, 5)))
+	if len(e.ToHost) != 1 {
+		t.Fatalf("input not relayed while resolving: %v", e.ToHost)
+	}
+}

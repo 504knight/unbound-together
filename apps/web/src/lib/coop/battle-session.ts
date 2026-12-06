@@ -171,6 +171,9 @@ export class BattleSession {
 		this.endSlots = slots;
 		this.phase = 'ended';
 		this.deps.emu.setKeys(0);
+		// The partner may still need this phone's last words to reach the end frame, and the
+		// server takes input only until the first result.
+		this.#flush();
 		this.deps.transport.sendResult({ outcome, endFrame: frame, slotsSha256: hex(digest) });
 	}
 
