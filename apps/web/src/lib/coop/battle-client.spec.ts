@@ -148,6 +148,8 @@ const status = (s: {
 });
 
 /** The host's game paused in a gym leader's battle setup. */
+const IS_MASTER = 0x4;
+
 function gymSetup(t: ReturnType<typeof setup>, trainer = MIRSKLE) {
 	t.bus.u32(FLAGS, TRAINER);
 	t.bus.u32(CB2, 0x08000123);
@@ -234,6 +236,18 @@ describe('battle client', () => {
 		});
 	});
 
+	it('host flow: flags left over from an earlier battle are not a new setup', async () => {
+		const t = setup('host');
+		// A save loaded on the overworld after any trainer battle: TRAINER | IS_MASTER, last opponent.
+		t.bus.u32(FLAGS, TRAINER | IS_MASTER);
+		t.bus.u32(CB2, OVERWORLD);
+		t.bus.u16(OPPONENT, MIRSKLE);
+		for (let i = 0; i < 3; i++) t.client.onDisplayFrame();
+		await flush();
+		expect(t.of('battleRequest')).toEqual([]);
+		expect(t.calls).not.toContain('pause');
+	});
+
 	it('host flow: a declined or rolled-back battle is never offered again', async () => {
 		const t = setup('host');
 		await requested(t);
@@ -243,8 +257,9 @@ describe('battle client', () => {
 		for (let i = 0; i < 3; i++) t.client.onDisplayFrame();
 		await flush();
 		expect(t.of('battleRequest')).toHaveLength(1);
-		// The battle exits to the overworld; the next setup is offered again.
-		t.bus.u32(FLAGS, 0);
+		// The battle exits to the overworld, its flags left over (TRAINER | IS_MASTER, as the game
+		// leaves them); the next setup is offered again.
+		t.bus.u32(FLAGS, TRAINER | IS_MASTER);
 		t.bus.u32(CB2, OVERWORLD);
 		t.client.onDisplayFrame();
 		gymSetup(t);

@@ -91,6 +91,12 @@ type Mode =
 	| 'guest-loading';
 
 const TRAINER = 0x8;
+/**
+ * BATTLE_TYPE_IS_MASTER: set by battle init, and left set (with TRAINER) after every trainer battle.
+ * A fresh trainer setup writes TRAINER alone, so TRAINER without IS_MASTER is a setup in progress
+ * (docs/research/battle-spike.md, E12 addendum).
+ */
+const IS_MASTER = 0x4;
 const TAG_BITS = 0x400001;
 const SETUP_FRAMES = 3000;
 const LOAD_FRAMES = 600;
@@ -192,12 +198,12 @@ export class BattleClient {
 		if (this.#mode !== 'idle') return;
 		const flags = u32(emu.peekBytes(candidate('gBattleTypeFlags').address, 4));
 		const callback2 = u32(emu.peekBytes(candidate('gMain').address + 4, 4));
+		const setupInProgress = (flags & TRAINER) !== 0 && (flags & IS_MASTER) === 0;
 		if (this.#offered) {
-			if (callback2 === codeAnchor('CB2_Overworld') && (flags & TRAINER) === 0)
-				this.#offered = false;
+			if (callback2 === codeAnchor('CB2_Overworld') && !setupInProgress) this.#offered = false;
 			return;
 		}
-		if ((flags & TRAINER) === 0 || (flags & TAG_BITS) === TAG_BITS) return;
+		if (!setupInProgress || (flags & TAG_BITS) === TAG_BITS) return;
 		if (callback2 === codeAnchor('BattleMainCB2')) return;
 		const partner = this.deps.partner();
 		if (!partner?.online) return;
