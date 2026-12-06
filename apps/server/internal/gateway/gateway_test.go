@@ -132,6 +132,10 @@ func pairAcks(t *testing.T, url string) (a, b *client, aAck, bAck *pb.HelloAck, 
 	b, bAck = hello(t, url, "Misty")
 	a.send(&pb.Envelope{Payload: &pb.Envelope_RoomCreate{RoomCreate: &pb.RoomCreate{}}})
 	code = roomStateOf(t, a).GetInviteCode()
+	// The creator's CampaignStatus follows its RoomState after two database reads. Wait for
+	// it here, or it can land after the join's RoomState and be read by the test as its
+	// next message (TestPresenceFloodIsRateLimited failed so in CI, 2026-12-05).
+	next(t, a, campaignStatus)
 	b.send(&pb.Envelope{Payload: &pb.Envelope_RoomJoin{RoomJoin: &pb.RoomJoin{InviteCode: code}}})
 	if n := len(roomStateOf(t, b).GetMembers()); n != 2 {
 		t.Fatalf("B sees %d members", n)
