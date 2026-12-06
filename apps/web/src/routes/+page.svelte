@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { APP_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import type { GbaButton } from '#lib/emulator/types.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 	import { prepareRom } from '#lib/rom/intake.ts';
@@ -25,7 +26,7 @@
 	import { TintTracker } from '#lib/game/scene-tint.ts';
 	import { NetClient, USER_TOKEN_KEY, type SocketLike } from '#lib/net/client.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = APP_ROM_NAME;
 
 	type Mode = 'starting' | 'setup' | 'ready' | 'playing';
 	let mode: Mode = $state('starting');

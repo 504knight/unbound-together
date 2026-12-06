@@ -141,3 +141,19 @@ Same setup. Watch the partner while they walk, run and stop; then walk and run p
 | Sound while playing together, partner walking: clean, no crackles or dropouts (ADR 0005)                                  |        |
 | Evening and night: the partner dims like your own character; at a door it disappears, and reappears dimmed after the fade |        |
 | Talking to someone, reading a sign, START, the bag: the partner disappears, and comes back afterwards                     |        |
+
+### Stepped-mode bench (pending, Phase 4 spike 6)
+
+`/dev/bench` exists only on the dev server (`vite dev`), not in the build `remote-play.md` serves. To reach it from a phone:
+
+1. On the Mac, start the dev server with your Tailscale name allowed: `UT_DEV_HOST=<mac-name>.<tailnet-name>.ts.net pnpm --filter web dev`.
+2. `tailscale serve --bg 5173`. Turn it off afterwards with `tailscale serve --https=443 off`.
+3. On the phone, open `https://<mac-name>.<tailnet-name>.ts.net/dev/bench`.
+4. Pick **ROM**: the phone's own copy of the game. The dev server never sends your ROM or fixtures to another device; its `/__dev/*` routes refuse anything that isn't a browser on the Mac itself.
+5. Pick **State file**: a `.state` taken in a trainer battle, for example `trainer-battle.state` AirDropped from the Mac. It holds your game's progress, not the ROM.
+6. Press **Run bench** and copy both lines here.
+
+| Phone     | Per step (mean · p50 · p95 · over 16.7 ms) | Per display frame (mean · p50 · p95) |
+| --------- | ------------------------------------------ | ------------------------------------ |
+| Yours     |                                            |                                      |
+| Partner's |                                            |                                      |

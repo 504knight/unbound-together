@@ -10,6 +10,7 @@
 	import { writeBack } from '#lib/coop/write-back.ts';
 	import { routeKeys } from '#lib/coop/routing.ts';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { LAB_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import {
 		diffSnapshots,
@@ -18,6 +19,18 @@
 	} from '#lib/game/battle-state.ts';
 	import { candidate, codeAnchor } from '#lib/game/symbols.ts';
 	import { decodePartyMon, PARTY_MON_SIZE } from '#lib/game/pokemon.ts';
+	import { createE7, primeLevelUp, readGuestRules } from './e7.ts';
+	import {
+		callback2,
+		clearGuestLevelUps,
+		levelEvolution,
+		LEVELED_UP_IN_BATTLE,
+		plantEvolvableHostMon,
+		speciesAt,
+		triggerEvolution
+	} from './e8.ts';
+	import { encodeName, partnerNames, patchDisplayedName } from './e10.ts';
+	import { cloneGuest, faintHostBench, plantHostSix, weakenBanks } from './e9.ts';
 	import {
 		armTagConversion,
 		checkGuestFighting,
@@ -28,7 +41,7 @@
 		UNBOUND_PARTNER_IDLE
 	} from '#lib/coop/tag-battle.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = LAB_ROM_NAME;
 	const EPOCH = Date.UTC(2026, 0, 1);
 	const enabled = import.meta.env.DEV;
 	const params = enabled ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -154,7 +167,12 @@
 			const m = core.readBytes(partyAddress + i * PARTY_MON_SIZE, PARTY_MON_SIZE);
 			if (decodePartyMon(m)) mons.push(m);
 		}
-		return mons;
+		const n = Number(params.get('guestN') ?? 0);
+		if (n === 0) return mons;
+		// The clones join the guest's own party too, so write-back can match them.
+		const clones = cloneGuest(mons[0], n);
+		clones.forEach((m, i) => core.writeBytes(partyAddress + i * PARTY_MON_SIZE, m));
+		return clones;
 	}
 
 	/**
@@ -172,6 +190,9 @@
 		log: [] as string[]
 	};
 	const handover = params.get('handover');
+	/** E7 (?e7=1): guest EXP by the guest's rules; ?e7lvl=1 primes the guest lead to level up. */
+	let e7: ReturnType<typeof createE7> | undefined;
+	let e7Save: Uint8Array | null = null;
 
 	async function soloStep(mask: number, frames = 1): Promise<BattleSnapshot> {
 		let s = readBattleSnapshot(read, solo.frame);
@@ -198,21 +219,104 @@
 				solo.handedOver = true;
 				solo.log.push(`f${solo.frame}: bank 2 handed to player controller`);
 			}
+			if (e7 && solo.loopFrame >= 0 && !session) e7.step(solo.frame);
+			if (solo.loopFrame >= 0) e8Watch(write);
+			const e10 = params.get('e10'); // lab: the guest's name to show for the partner
+			if (e10 && solo.loopFrame >= 0) {
+				const to = encodeName(e10);
+				const n = partnerNames(read).reduce(
+					(k, from) => k + patchDisplayedName(read, write, from, to),
+					0
+				);
+				if (n) solo.log.push(`f${solo.frame}: E10 partner name patched (${n})`);
+			}
 			s = readBattleSnapshot(read, solo.frame);
 		}
 		core.setKeys(0);
 		return s;
 	}
 
+	/** E8: ?e8host=1 plants an evolvable host Pokémon in slot 3; ?e8clear=1 clears bits 3-5. */
+	let e8Cb2 = 0;
+	let e8Bits = -1;
+	function e8Watch(write: (a: number, d: Uint8Array) => void) {
+		const outcome = read(candidate('gBattleOutcome').address, 1)[0];
+		const bits = read(LEVELED_UP_IN_BATTLE, 1)[0];
+		if (bits !== e8Bits)
+			solo.log.push(`f${solo.frame}: gLeveledUpInBattle ${(e8Bits = bits).toString(2)}`);
+		if (outcome && params.get('e8clear') === '1' && bits & 0x38) {
+			clearGuestLevelUps(read, write);
+			solo.log.push(`f${solo.frame}: cleared bits 3-5`);
+		}
+		if (params.get('e8easy') === '1' && !outcome) weakenBanks(read, write, [1, 3]);
+		const weak = params.get('weak'); // lab: e.g. ?weak=2 keeps bank 2 at 1 HP
+		if (weak && !outcome) weakenBanks(read, write, weak.split(',').map(Number));
+		const cb2 = callback2(read);
+		if (cb2 !== e8Cb2) solo.log.push(`f${solo.frame}: callback2 ${(e8Cb2 = cb2).toString(16)}`);
+	}
+
+	// ---- E8: the guest's own game after write-back (?role=evo) ----
+	const evo = $state({ frame: 0, log: [] as string[], cb2: 0 });
+	async function evoStep(mask: number, frames = 1) {
+		for (let i = 0; i < frames; i++) {
+			core.setKeys(mask);
+			await core.stepFrames(1);
+			evo.frame++;
+			const cb2 = callback2(read);
+			if (cb2 !== evo.cb2) evo.log.push(`f${evo.frame}: callback2 ${(evo.cb2 = cb2).toString(16)}`);
+		}
+		core.setKeys(0);
+	}
+	async function runEvo() {
+		try {
+			await bootStepped();
+			await loadState(await fixture(params.get('state') ?? 'overworld.state'));
+			const slot = Number(params.get('slot') ?? 0);
+			await evoStep(0, 30);
+			const species = speciesAt(read, slot);
+			const target = levelEvolution(read, species)?.target;
+			if (!target) throw new Error(`Species ${species} has no level-up evolution`);
+			const write = (a: number, d: Uint8Array) => core.writeBytes(a, d);
+			const task = triggerEvolution(read, write, slot, target, true);
+			evo.log.push(`f${evo.frame}: slot ${slot} species ${species} -> ${target}, task ${task}`);
+			Object.assign(globalThis, {
+				__utEvoStep: evoStep,
+				__utEvo: () => ({ ...evo, species: speciesAt(read, slot) })
+			});
+			status = `Evolution triggered for slot ${slot}`;
+		} catch (e) {
+			status = `E8 stopped: ${e instanceof Error ? e.message : String(e)}`;
+		}
+	}
+
+	function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+		return !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+	}
+
 	async function runSoloTag() {
 		try {
 			await bootStepped();
 			solo.mons = await guestMons();
+			if (params.get('e7') === '1') {
+				const rules = readGuestRules(read);
+				if (params.get('e7lvl') === '1') primeLevelUp(read, solo.mons[0]);
+				e7 = createE7(read, (a, d) => core.writeBytes(a, d), rules, solo.mons.length);
+			}
 			const lead = solo.mons[0];
 			solo.guestLead = lead[0x20] | (lead[0x21] << 8);
 			await loadState(await fixture('host-trainer.state'));
 			armTagConversion((a, d) => core.writeBytes(a, d));
+			if (params.get('e8host') === '1') {
+				const t = plantEvolvableHostMon(read, (a, d) => core.writeBytes(a, d));
+				solo.log.push(`E8: host slot 3 planted, evolves to ${t}`);
+			}
+			e7Save = core.exportSave();
 			Object.assign(globalThis, {
+				__utE7: () => ({
+					rules: e7?.rules,
+					log: e7?.log ?? [],
+					saveUnchanged: sameBytes(e7Save, core.exportSave())
+				}),
 				__utSoloStep: soloStep,
 				__utSolo: () => ({
 					...solo,
@@ -239,6 +343,7 @@
 	/** Each side's own pre-battle state: what a stopped or refused battle restores. */
 	let guestStash: Uint8Array | undefined;
 	let hostPreBattle: Uint8Array | undefined;
+	let hostBefore: Uint8Array[] = [];
 	let monsSent = false;
 	let setupStarted = false;
 	let guestSent: Uint8Array[] = [];
@@ -271,14 +376,30 @@
 			const sha = await romSha1();
 			if (me === 'guest') {
 				guestSent = await guestMons();
+				if (params.get('e7') === '1') {
+					// Lab: both windows read the guest's rules from the same synthetic fixture;
+					// the real flow sends them with the guest's Pokémon (design §4).
+					if (params.get('e7lvl') === '1') primeLevelUp(read, guestSent[0]);
+					e7 = createE7(read, write, readGuestRules(read), guestSent.length);
+				}
 				guestStash = await core.saveStateBytes();
+			} else if (params.get('e7') === '1') {
+				const mons = await guestMons();
+				e7 = createE7(read, write, readGuestRules(read), mons.length);
 			}
+			Object.assign(globalThis, { __utE7: () => ({ rules: e7?.rules, log: e7?.log ?? [] }) });
 			session = new CoopSession(me, {
 				emu: core,
 				send,
 				now: () => performance.now(),
 				romSha1: sha,
-				afterFrame: () => giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE)
+				afterFrame: () => {
+					giveBank2ToHuman(readBattleSnapshot(read, 0), write, UNBOUND_PARTNER_IDLE);
+					e7?.step(session?.frame ?? 0);
+					const outcome = read(candidate('gBattleOutcome').address, 1)[0];
+					if (!outcome && params.get('e9lose') === '1') weakenBanks(read, write, [0, 2]);
+					if (!outcome && params.get('e8easy') === '1') weakenBanks(read, write, [1, 3]);
+				}
 			});
 			channel = new BroadcastChannel('ut-coop-lab');
 			channel.onmessage = (e) => {
@@ -346,6 +467,9 @@
 		status = 'Setting up the tag battle…';
 		solo.mons = mons;
 		await loadState(await fixture('host-trainer.state'));
+		if (params.get('hostSix') === '1') plantHostSix(read, write);
+		if (params.get('e9lose') === '1') faintHostBench(read, write);
+		hostBefore = readSlots(read, 0, 6);
 		hostPreBattle = await core.saveStateBytes();
 		armTagConversion(write);
 		for (let f = 1; f <= 3000 && solo.loopFrame < 0; f++) await soloStep(approachKeys(f));
@@ -436,6 +560,7 @@
 	/** Host: back to the overworld; the party must hold no guest Pokémon. */
 	async function finishHost() {
 		const guests = new Set(solo.mons.map(personality));
+		const outcome = read(candidate('gBattleOutcome').address, 1)[0];
 		for (let i = 0; i < 1200; i++) {
 			core.setKeys(i % 60 < 2 ? keysToMask(['A']) : 0);
 			await core.stepFrames(1);
@@ -451,7 +576,11 @@
 			worstWaitMs: Math.round(stats.worstWaitMs),
 			fps: Math.round((session!.endFrame / (stats.endedAt - stats.startedAt)) * 1000),
 			partyCount: core.readBytes(candidate('gPlayerPartyCount').address, 1)[0],
-			guestStructsLeftInHostParty: leaked
+			guestStructsLeftInHostParty: leaked,
+			outcome,
+			// E9: the host's own Pokémon in their original order; slots 3-5 never fought.
+			hostOrderKept: party.every((m, i) => personality(m) === personality(hostBefore[i])),
+			hostSlots3to5Unchanged: [3, 4, 5].map((i) => hexOf(party[i]) === hexOf(hostBefore[i]))
 		});
 		status =
 			leaked === 0
@@ -535,7 +664,10 @@
 	}
 
 	function openGuest() {
-		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}`;
+		const e7Params = ['e7', 'e7lvl', 'e8easy', 'e9lose', 'guestN']
+			.map((k) => (params.get(k) ? `&${k}=${params.get(k)}` : ''))
+			.join('');
+		const url = `${location.pathname}?role=guest&autostart=1${auto ? '&auto=1' : ''}${e7Params}`;
 		window.open(url, 'ut-coop-guest', 'popup,width=560,height=640');
 	}
 
@@ -589,6 +721,9 @@
 				)} ms
 			</p>
 			{#if result}<pre>{result}</pre>{/if}
+		{/if}
+		{#if role === 'evo'}
+			<div class="row"><button onclick={runEvo}>Run E8 trigger</button></div>
 		{/if}
 		{#if role === 'solo-tag'}
 			<div class="row"><button onclick={runSoloTag}>Run solo tag</button></div>

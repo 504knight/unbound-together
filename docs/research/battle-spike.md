@@ -97,8 +97,7 @@ Setup:
 CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when the enemy has at most one usable Pokémon and the battle is not a raid or link battle ("Error prevention"). Our conversion happens before that point, so such a battle should fall back to a single battle. **Unconfirmed at runtime**: there was no `one-mon-trainer.state` fixture.
 
 ## Still open
-- **A host with 4–6 Pokémon.** Does the engine's backup and restore of the host's own slots 3–5 survive injection? The fixture host has 2.
-- **A guest with 2–3 Pokémon:** party menu and switching from bank 2.
+- ~~A host with 4–6 Pokémon~~ and ~~a guest with 2–3 Pokémon~~: see E9.
 - **Bag policy.** Items used by the guest come from the host's bag.
 
 ## Final-review fixes (2026-12-04)
@@ -119,3 +118,191 @@ CFRU `build_pokemon.c:435` clears `DOUBLE | INGAME_PARTNER | TWO_OPPONENTS` when
   - Identical end slots in both windows.
   - Write-back went through: HP 31 → 28, EXP unchanged at 1000.
   - The host's party was clean afterwards.
+
+## E7: guest EXP by the guest's rules — **pass on 1 battle, memory writes only** (Phase 4 spike 1, 2026-12-05)
+
+**What this covers (added after review):**
+
+- Seen on 1 battle: Kelly, 1 guest Pokémon in slot 3, the host's 2-Pokémon party.
+- **The guest's rules were the host's own.** With no `guest.state`, the guest Pokémon came from `trainer-battle.state`'s enemy party, and `readGuestRules` read the flags, vars and party of that same state (cap 20, Exp. Share on, game not cleared). Only the trade bonus differed. A guest with a different cap, Exp. Share setting or game-clear flag is untested.
+- **The Exp. Share pass is the host's.** The engine runs pass 1 only if the *host's* flag 0x9F2 is on. With the host's off and the guest's on, the guest's benched Pokémon would get nothing. With the host's on and the guest's off, the lab writes 0 and the message reads "gained 0 Exp. Points", where the guest's own game would show none. Neither was run. **Owner decision (2026-12-05): follow the host's setting.** `guestExpGain` no longer takes the guest's flag, so the "gained 0" case is gone.
+- **Fresh amounts are spotted by `prevTracker`.** That was seen for slot 3 only. For slots 4–5, or after a level-up, the loop's states may pass within one frame, and the engine's amount (trade bonus included) would go through unreplaced. Rerun with `guestN=3`.
+
+**Setup:**
+
+- `/dev/coop?…&e7=1&e7lvl=1`; logic in `apps/web/src/lib/coop/{exp-loop,guest-exp}.ts`, lab glue in `routes/dev/coop/e7.ts`.
+- Host: `host-trainer.state`, the Kelly battle (Vanillite Lv8 and Smoochum Lv8, base EXP 61).
+- Guest: the synthetic guest from `trainer-battle.state`, a Snorunt Lv10. Its EXP is set 1 below Lv11 (1330), so it levels up.
+- Guest rules read from the guest's state: cap 20, Exp. Share on, game not cleared.
+
+**What the lab does each frame**, from the EXP state machine (`guest-exp.md`):
+
+1. **Continue the loop.** When the engine stops after slot 2 (`End` with `expGetterMonId` = 3 under `INGAME_PARTNER`), set the tracker back to `CheckCurrentMonDeserving`.
+2. **Replace the amount.** On the frame a guest slot's amount is calculated (`CheckCurrentMonDeserving` → `SetStats`), write `guestExpGain` into `gBattleMoveDamage`.
+3. **Fix the message.** "gained N Exp. Points" was already prepared with the engine's N. Rewrite the number in three places:
+   - `gBattleTextBuff3`;
+   - the print command's copy in `gBattleBufferA` (bank 2);
+   - the already expanded `gDisplayedStringBattle`. The number comes after "gained", so it isn't drawn yet.
+
+**Results:**
+
+| Check                                         | Result                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (a) The guest gets the guest's amount         | **Pass.** The engine computed 121 and 114, with the trade bonus (1.5×) because the OT isn't the host. The lab wrote 81 and 76, the formula without it. The guest's EXP rose by exactly those amounts, in both solo runs and the two-window run.                                                                                       |
+| (b) The host's slots are untouched            | **Partly checked.** The host's Snorunt Lv9 got 86 per enemy in the solo run, exactly the formula with the host's rules. The host's Exp. Share gains in the two-window run weren't compared. A rerun without E7 that compares the ordered EXP changes of slots 0–2 (not frame numbers) is still to do.                   |
+| (c) Level-up and move prompts go to the guest | **Level-up: pass.** "Snorunt grew to Lv. 11" and the stats box run on bank 2's controller (`gBattleExecBuffer` = 0b100), so the turn-aware routing gives them to the guest's keys. `gLeveledUpInBattle` bit 3 was set (see spike 2). **Move-learn prompt: not seen.** Snorunt learns nothing at 11; this needs `guest-levelup.state`. |
+| Message text                                  | Without the fix it shows "gained 121 Exp. P" while 81 is given. With the three rewrites it shows "Snorunt gained 81 Exp. Points!".                                                                                                                                                                                                    |
+| (d) No battery save                           | **Pass.** `exportSave()` was byte-identical before and after the solo run.                                                                                                                                                                                                                                                            |
+| (e) Lockstep with E7 on both sides            | **Pass.** 4,085 frames, 69 checkpoints matched, 0 desyncs, 60 fps. The last E7 log entries (the awards at f2749 and f3946 and the pass-1 continue at f4077) match in both windows. The guest's write-back shows EXP 1330 → 1487 and Lv10 → 11, and the host's party holds no guest Pokémon.                                           |
+
+**Gate (plan Task 4, step 7):** no ROM patch needed so far. Still open:
+
+- the move-learn prompt;
+- `couldHaveEvolved` (spike 2);
+- the Lucky Egg item ID 0xC5, which comes from CFRU's constants and isn't checked in Unbound.
+
+## E8: evolution after a co-op battle — **a trigger works, with memory writes only** (Phase 4 spike 2, 2026-12-05)
+
+### The host hazard (plan step 1)
+
+`gLeveledUpInBattle` (0x3004FD4) has one bit per party slot. After a win, the host's game evolves every set slot that can evolve. The guest's Pokémon sit in slots 3–5 during the battle, and the host's own Pokémon come back to those slots at the end. So a guest level-up could evolve the host's Pokémon.
+
+`host-six-trainer.state` doesn't exist yet. Instead the lab (`?e8host=1`) planted a copy of the host's Gible in slot 3, with its level byte set to 30 (Gabite comes at 24). It used the E7 guest primed to level up, and `?e8easy=1`, which drops the enemies to 1 HP so the battle is won.
+
+| Frame        | What happened                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| battle start | The engine backed up the planted Gible from slot 3; the guest went into slot 3                     |
+| 2311         | The guest Snorunt levelled up: bit 3 set (`1000`)                                                  |
+| 2775, 3035   | The host's Snorunts levelled up through Exp. Share: bits 1 and 2 (`1110`)                          |
+| 11474        | Outcome won. The engine restored the host's slot 3 **and dropped bit 3 on the same frame** (`110`) |
+| 11513        | `TryEvolvePokemon` cleared bits 1–2. Neither Snorunt can evolve at 10, so there was no scene       |
+| 11528        | Back on the field. The planted Gible in slot 3 is still Gible (496)                                |
+
+**Result:** in this battle Unbound already drops the partner slots' bits when it restores the host's party, so the host's slot-3 Pokémon didn't evolve.
+
+The production host should still clear bits 3–5 once the outcome is set:
+
+- It costs one write and changes nothing when the bits are already clear.
+- This run covers one restore path only. CFRU has a second one, for `special 0x2F` battles, which remaps the bits.
+- The lab has it as `?e8clear=1` (`clearGuestLevelUps`). It wasn't needed in this run.
+
+### The guest trigger (plan steps 2–3)
+
+**Candidates read from the source and the ROM:**
+
+1. **The battle's own path:** `FreeResetData_ReturnToOvOrDoEvolutions` → `TryEvolvePokemon` → `EvolutionScene`.
+   - It needs `gBattleMainFunc` and the battle callbacks, in a game that isn't in a battle any more. The guest's game is back in the field from its stash when the write-back happens.
+   - **Not tried:** it would run battle code on freed battle memory.
+2. **`BeginEvolutionScene`'s own setup, as memory writes.** It's what Rare Candy and evolution stones use. The ROM at 0x080CDDA8 shows it only:
+   - creates `Task_BeginEvolutionScene` (0x080CDD29), priority 0, with data[2] = target species, data[3] = can cancel, data[10] = party slot;
+   - sets callback2 to `CB2_BeginEvolutionScene` (0x080CDD19).
+
+   The caller sets `gCB2_AfterEvolution` (0x300537C). **Tried, works.**
+
+**The writes for candidate 2:**
+
+- `apps/web/src/routes/dev/coop/e8.ts`, `triggerEvolution`;
+- the task insert is `lib/coop/task-list.ts` (`insertTask`, CreateTask's list insert), with tests.
+
+| What                   | Address               | Value                                                            |
+| ---------------------- | --------------------- | ---------------------------------------------------------------- |
+| A new task in `gTasks` | 0x3005090 + id × 0x28 | func 0x080CDD29, active, linked like `CreateTask`, data as above |
+| `gCB2_AfterEvolution`  | 0x300537C             | `CB2_ReturnToField` 0x080567DD                                   |
+| `gMain.callback2`      | 0x30030F4             | `CB2_BeginEvolutionScene` 0x080CDD19                             |
+
+The target species comes from Unbound's evolution table, 0x099F3A7A (16 entries × 8 bytes per species; the first `EVO_LEVEL` entry).
+
+**Runs** (`/dev/coop?role=evo`): `overworld.state`, standing in the field, as a stand-in for the guest's game after write-back. Slot 0 is Gible Lv12, triggered to Gabite.
+
+| Check           | Result                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| The scene plays | **Pass.** callback2 ran `CB2_BeginEvolutionScene` → `CB2_EvolutionSceneUpdate` (0x080CE711), and the screen showed "What? Gible is evolving!" |
+| It finishes     | **Pass.** With A presses: `CB2_ReturnToField` → `CB2_ReturnToFieldLocal` → `CB2_Overworld` at frame 1657. Slot 0 is Gabite (497).             |
+| B cancels       | **Pass.** With B pressed during the scene, it returned to the field at frame 626 and slot 0 stayed Gible (496).                               |
+| Walk            | **Pass.** The player's coordinates (`gObjectEvents[gPlayerAvatar.objectEventId]`) moved 16 → 14 → 16 with Left then Right.                    |
+| Save            | **Pass.** Start → Save Game → Yes: one battery write, then back on the field.                                                                 |
+| Reload          | **Pass.** The battery save was re-imported and the core restarted. Continue opened Route 1 with Gabite in slot 0.                             |
+
+**Not covered:**
+
+- Evolutions that aren't plain level-ups: friendship, time of day, held item, move or map. `levelEvolution` only reads `EVO_LEVEL`. Production needs a port of `GetEvolutionTargetSpecies` (ROM 0x08042EC4 region, CFRU `src/evolution.c`) for the guest's Pokémon, run on the guest's side.
+- A move learned on evolution, and Shedinja. Both happen inside the scene in the guest's own game, but neither was seen.
+- Which slots to evolve. The guest knows from its own level-ups (E7 sees each one); the host's bit 3 is gone by the end, so it can't be read from the host.
+- Lab side effect: the save test stored the lab's battery save in this browser's storage for `localhost:5173` under `unbound.gba`. Files on disk weren't touched.
+
+## E9: party edge cases (Phase 4 spike 4, 2026-12-05)
+
+None of this task's fixtures exist yet (`host-six-trainer.state`, `guest-three`, `loss-trainer.state`, `gym1-before.state`). Each step used a lab stand-in, named below. Lab code: `routes/dev/coop/e9.ts`.
+
+| Step                                          | Stand-in                                                                                              | Result                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A host with 4–6 Pokémon                    | `?hostSix=1`: copies of the host's two Pokémon fill slots 2–5 (count 6), on `host-trainer.state`      | **Pass** (two windows, 2,588 frames, 44 checkpoints, 0 desyncs, battle won). The host's 6 are back in their original order. Slots 3–5 are byte-identical to before the battle. No guest personality is left, and the party count is 6.                                                                                                                                                                                              |
+| 2a. A guest with 3 Pokémon: write-back        | `?guestN=3`: the synthetic guest plus two copies with new personalities, in the guest's own party too | **Pass.** All 3 written back and read back. A first run had the copies only in what the guest sent; write-back refused them ("no matching party slot"), which is the intended refusal.                                                                                                                                                                                                                                              |
+| 2b. Switching from bank 2's menu              | solo tag, `?guestN=3`                                                                                 | **Partly seen.** "Pokémon" on bank 2's menu swapped slot 3 → 4 ("Rival B withdrew Snorunt!"), but the party-menu screens weren't captured. Needs a recheck with `guest-three`.                                                                                                                                                                                                                                                      |
+| 2c. **Replacing the guest's fainted Pokémon** | solo tag, `?guestN=3&weak=2` (bank 2 held at 1 HP)                                                    | **Fails with bank 2 handed to the human.** The replacement menu runs on bank 2's player controller (`gBattleExecBuffer` = 0b100), so the guest's keys get it. But choosing slot 4 or 5 says "You can't switch B's Pokémon with one of yours!", and B can't cancel: **a softlock.** With bank 2 left on Unbound's partner controller, the AI picked the replacement itself (`gBattlerPartyIndexes[2]` 3 → 5) and the battle went on. |
+| 3. A loss                                     | `?e9lose=1`: the host's bench starts fainted, and banks 0 and 2 are held at 1 HP                      | **Pass** (two windows, 2,162 frames, 36 checkpoints, 0 desyncs). `gBattleOutcome` = **2**, and both windows extracted identical slots 3–5. The host whited out normally: back home, Gible healed to 36 HP, `CB2_Overworld`, no guest personality in slots 0–5. The guest's fainted Pokémon (HP 0) was accepted and written back.                                                                                                    |
+| 4. Gym 1 leader                               | ROM only                                                                                              | **Static pass; runtime still to do.** Mirskle's four IDs (0x006, 0x2CF, 0x2D0, 0x2D1) are all marked double with 3, 2, 4 and 4 Pokémon. CFRU strips the tag bits only when the enemy has ≤1 viable Pokémon (`build_pokemon.c:443`), so gym 1 can be a two-on-two. Needs `gym1-before.state` for the runtime check, and to see the second `trainerbattle 0x0F` site.                                                                 |
+
+**Decision for the owner (from 2c):** when the guest's active Pokémon faints and it has another, who picks the replacement?
+
+- **(a) Unbound's partner AI picks.** Hand bank 2 back to the partner controller for the replacement only. Works now, with no new writes, but the guest has no say.
+- **(b) The guest picks from their own screen.** The co-op layer writes the chosen slot as bank 2's answer. More memory writes, not yet tried.
+- **(c) Patch the party menu's ownership check.** That's a ROM change, so it needs an ADR.
+
+Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Pokémon.
+
+## E10: the guest's name and back sprite (Phase 4 spike 5, 2026-12-05)
+
+**Where the partner's identity comes from: not known for Unbound.**
+
+- In CFRU's source, the text code (`B_TXT_PARTNER_NAME`, `battle_strings.c:879`) reads `VAR_PARTNER` each time a message is built. The back sprite (`LoadPartnerBackspriteIndex`, `multi.c:619`) reads `VAR_PARTNER_BACKSPRITE`. CFRU's defaults for these are vars 0x5011 and 0x5012.
+- **In Unbound, 0x5011 is the story var, not the partner** (`gExpandedVars` in `address-verification.md`: 18 on `host-trainer`). E10 first read it as the partner var. The value 0x12 it found is the story value, and that's why trainer 0x12's name never appeared.
+- What the game printed was "Rival B", where "B" is the host's **rival name** (SaveBlock1 + 0x3A4C). Seen on 1 battle (Kelly, `trainer-battle.state`).
+- Where Unbound keeps its partner's trainer and back sprite is still to be found, in the ROM's version of those two functions. Unbound's expanded vars are saved, so if it is a var, writing it is ruled out.
+
+**Name: works with RAM writes only** (`?e10=<name>`, `routes/dev/coop/e10.ts`):
+
+- Each frame, the partner's name is rewritten as a whole word inside `gDisplayedStringBattle`, after the game expands a message and before it's drawn. This is E7's technique.
+- Name looked for: the host's rival name (the lab first also looked for `gTrainers[var 0x5011]`'s name, wrongly; see above).
+- The send-out line showed **"Rival Mika sent out Snorunt!"**.
+- The intro ("You are challenged by Picnicker Kelly!") and the end-of-battle texts don't name the partner.
+- "Withdrew" lines go through the same buffer (E9 showed "Rival B withdrew Snorunt!") but weren't rechecked here.
+- The class word "Rival" stays. It could be dropped the same way.
+- **The host's vars 0x5000–0x51FF were byte-identical before and after the battle:** nothing was written there.
+
+**Back sprite: no way found yet.**
+
+- The partner's back pic is chosen when the sprite loads, from a source not yet found in Unbound (see above), so the guest sees the host's rival sprite. Once the source is known, a RAM-only way may exist; recheck then.
+- Not tried: writing another back pic's decompressed tiles and palette into the partner sprite's VRAM after it loads. That's RAM, not the save, but it needs the pic table and an LZ77 decoder.
+- Per the plan, slice 1 ships with the host's save's partner sprite and the guest's name patched in the text.
+
+## E11: stepped-mode speed (Phase 4 spike 6, 2026-12-05)
+
+**The bench:** `/dev/bench` (dev only).
+
+- It loads `trainer-battle.state`, or a `.state` picked on the phone.
+- It steps 1,800 frames, one per display frame, with A pressed every 30 frames.
+- It reports `frameStats` (`lib/emulator/bench.ts`, nearest-rank percentiles) for the time each `stepFrames(1)` takes, and for the time between display frames.
+
+| Device / browser | Per step: mean · p50 · p95 · over 16.7 ms    | Per display frame: mean · p50 · p95 |
+| ---------------- | -------------------------------------------- | ----------------------------------- |
+| Mac, Chrome 158  | 5.7 · 5.7 · 7.0 ms · 0                       | 16.7 · 16.7 · 18.6 ms               |
+| Mac, Safari      | not run: the browser tools only drive Chrome |                                     |
+| iPhone (owner)   | pending                                      |                                     |
+| iPhone (partner) | pending                                      |                                     |
+
+In the display column, "over 16.7 ms" (903 of 1,799) is vsync jitter around 16.67 ms, not dropped frames: the mean is 16.7.
+
+**The lab's 24 fps (E4 run 3): it didn't come back.**
+
+- Three two-window battles today ran at 60 fps with 0 ms worst wait: E7 (4,085 frames) and E9 (2,162 and 2,588 frames). They were scripted, with the host tab and the guest popup both visible.
+- Run 3 was the only manual one: the owner played both windows by keyboard and moved focus between them.
+- Likely cause (**not confirmed**): the browser slows a hidden or covered window's display callback, and the visible window waits for it in lockstep.
+- Profiling a manual run is left for the owner's two-phone test, where each phone shows only its own window.
+
+**Checkpoint (plan step 7):** waits for the phone numbers. If either phone's p95 per step is over 16.7 ms, the options are:
+
+- accept a slower battle;
+- a new core patch that runs the lockstep frames inside the emulator.
+
+That choice is the owner's.

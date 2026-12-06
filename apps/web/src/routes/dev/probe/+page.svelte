@@ -3,6 +3,7 @@
 	// Renders nothing outside `vite dev`. Never ships ROM or fixture data anywhere.
 	import { onDestroy, onMount } from 'svelte';
 	import { MgbaCore } from '#lib/emulator/mgba.ts';
+	import { APP_ROM_NAME } from '#lib/emulator/rom-names.ts';
 	import { keysToMask } from '#lib/emulator/keys.ts';
 	import {
 		checkBattleFlags,
@@ -27,7 +28,7 @@
 	import { candidate } from '#lib/game/symbols.ts';
 	import { KEYBOARD } from '#lib/input/keyboard.ts';
 
-	const ROM_NAME = 'unbound.gba';
+	const ROM_NAME = APP_ROM_NAME;
 	const enabled = import.meta.env.DEV;
 
 	let canvas = $state<HTMLCanvasElement>();

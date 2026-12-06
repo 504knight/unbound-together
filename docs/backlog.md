@@ -47,6 +47,33 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [x] **Animation is sent at ≤ 10 Hz.** The receiver now plays steps at their real speed and animates walking and running from the ROM (ADR 0004).
 - [ ] **Bike and surf animation (waiting for a save on a bike or surfing).** Bikes and surfing glide at a timed speed but show the sender's frames at ≤ 10 Hz: their animation tables aren't observed (ADR 0004). Neither player has a bike or Surf yet (2026-12-04). Faking one would mean writing to memory, so wait for a real save from either player, then save a state on a bike and one surfing. Check first whether the surfed-on Pokémon is a separate sprite: the partner display only draws the player, so a surfing partner may show sitting on bare water.
 
+## From the Phase 4 spikes (2026-12-05)
+
+- [ ] **Fixtures the spikes still need:** `gym1-before.state` (gym 1 runtime check), `host-six-trainer.state`, `guest-three`, `guest-levelup.state` and `loss-trainer.state`. Rerun E9 and the E7 move-learn check on real parties when they exist (`docs/testing/fixtures.md`).
+- [ ] **Guest move-learn prompt.** A guest Pokémon learning a move on level-up wasn't seen (E7). Check which bank's controller asks.
+- [ ] **Evolution reader.** Port `GetEvolutionTargetSpecies` for methods other than level (friendship, items, time, moves, maps). It feeds both E8's target and E7's "could have evolved" bonus. The table is at ROM 0x099F3A7A.
+- [ ] **Lucky Egg item ID** (0xC5 from CFRU) is unverified for Unbound.
+- [ ] **Find Unbound's partner source.** CFRU's `VAR_PARTNER` (0x5011) is Unbound's story var, so where Unbound keeps the partner's trainer and back sprite is unknown. Read the ROM's versions of `B_TXT_PARTNER_NAME` handling and `LoadPartnerBackspriteIndex`, then recheck E10's name source.
+- [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidates: whatever the partner source turns out to be, if it isn't saved; or writing another back pic's tiles and palette into the partner sprite's VRAM after it loads.
+- [ ] **E7 with a real guest.** Rerun with a guest whose cap and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
+- [x] **Exp. Share pass for the guest.** Owner (2026-12-05): the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag.
+- [ ] **Spike: the guest picks its replacement (owner chose E9 option b, 2026-12-05).** Find where the engine takes bank 2's replacement after a faint, and what the client must write to give it the guest's pick without the party menu's "can't switch" refusal. Lab only, memory writes; goes in the new ADR.
+- [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
+- [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
+- [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
+- [ ] **The lab's in-game save test** stored a battery save in this browser's storage for `localhost:5173` under the app's ROM name (E8). Check the app's backups on that origin, and clear the save if the app should start fresh. The co-op lab and the bench now use their own ROM name (`lab.gba`), so this can't happen again.
+
+## Waiting on the owner: test later (2026-12-05)
+
+Things only the owner can do. Each points to where its steps are.
+
+- [ ] **Make the spike fixtures** (`docs/testing/fixtures.md`): `gym1-before.state`, `host-six-trainer.state`, a `guest-three` party, `guest-levelup.state`, `loss-trainer.state`. They unblock the E7, E8 and E9 reruns above.
+- [ ] **Run `/dev/bench` on both iPhones** (`docs/testing/iphone.md`, "Stepped-mode bench"). If either p95 per step is over 16.7 ms, choose between a slower battle and a core patch.
+- [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
+- [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
+- [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
+- [ ] **Agree the new ADR** for the Phase 4 memory writes, once drafted.
+
 ## Open questions
 
-- [ ] **`gBattleOutcome` is unverified.** It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.
+- [x] **`gBattleOutcome` is unverified.** Verified in E9: 1 for a win, 2 for a loss. It needs a runtime check on a fixture taken just after a battle ends. Plan C will need it to extract battle results.

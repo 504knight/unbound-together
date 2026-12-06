@@ -155,3 +155,83 @@ Runtime, stepped mode, `overworld` fixture at 13:00, one frame per read. On this
 | `gSpriteCoordOffsetX` / `Y`          | 0x2021BC8 / 0x2021BCA              | `gSprites[player].pos1 + offset` = (120, 72), the fixed player sprite position. At rest, `K = offset + 16 × tile` stayed (528, −392) after running right and walking down. Mid-step, `(K − offset) / 16` glides 1/8 tile per frame running and 1/16 walking, while `currentCoords` is already the destination                                                                                                                                                                                    | **verified** (one map)                                                                 |
 
 The move from "unverified" to "verified" for `gSpriteCoordOffsetX/Y` replaces the row in the Plan B section above.
+
+## Trainer IDs and gym leaders (Phase 4 spike 3, 2026-12-05)
+
+Static: the owner's ROM, read by a local script (the ROM did not leave the machine). Runtime: `/dev/coop?role=trace&walk=down` on `host-trainer.state`, read after the battle loop started.
+
+| What                              | Address / value                            | Runtime evidence                                                 | Static evidence                                                                                                                                    | Status                                    |
+| --------------------------------- | ------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `gTrainerBattleOpponent_A`        | 0x20386AE (u16)                            | 2 in the Picnicker Kelly battle; 0 in `gTrainerBattleOpponent_B` | CFRU `include/new/ram_locs_battle.h`; 83 aligned literal refs                                                                                      | **verified**                              |
+| `gTrainers`                       | 0x0823EAC8, 40-byte entries (ROM)          | Entry 2 (the runtime opponent above) is named "Kelly"            | 23 aligned literal refs; the vanilla FireRed address (commented out in BPRE.ld)                                                                    | **verified** (name, class, party size)    |
+| `gSpecialVar_0x8000`              | 0x20370B8                                  | –                                                                | Literal read by the leader routine 0x09ECA98C to pick the gym; 153 refs                                                                            | static only                               |
+| `gSpecialVar_LastResult` (0x800D) | 0x20370D0                                  | –                                                                | The leader routine stores the trainer ID here; `trainerbattle 3 0x800D` follows; 442 refs                                                          | static only                               |
+| Var 0x50DF                        | expanded var                               | 0 on the owner's save (`host-trainer.state`)                     | The leader routine selects one of four IDs per gym by its value (0–3; others use the value-0 ID)                                                   | static; meaning of each value not checked |
+| Gym leader trainer IDs            | `apps/web/src/lib/campaign/gym-leaders.ts` | None yet: needs `gym1-before.state`                              | Leader routine run in a Thumb interpreter for gyms 1–8 × var 0x50DF 0–5; all 32 IDs are class 0x54 entries of `gTrainers`, one leader name per gym | static (see `gym-leaders.md`)             |
+
+## EXP award (Phase 4 spike 1, 2026-12-05)
+
+Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in `guest-exp.md`). Static: Unbound's `atk23_getexp` at 0x089E1C4C, read from the ROM.
+
+| What                               | Address / offset     | Runtime evidence                                             | Static evidence                                       | Status                   |
+| ---------------------------------- | -------------------- | ------------------------------------------------------------ | ----------------------------------------------------- | ------------------------ |
+| `gBattleScripting.expStateTracker` | 0x2023FC4 + 0x1C     | 0 → 1 → 4 → 5 → 6/1 loop → 7 while EXP is awarded; 7 at rest | `ldrb [r4,#0x1C]` on the 0x2023FC4 literal in `atk23` | **verified**             |
+| `gBattleStruct`                    | pointer at 0x2023FE8 | Points to a struct whose fields below behave as documented   | Literal in `atk23`                                    | **verified**             |
+| `expGetterMonId`                   | +0x10                | 0 → 5 in each pass                                           | `ldrb [r3,#0x10]` in `atk23`                          | **verified**             |
+| `expValue` (pass)                  | +0x50                | 0 in the participants pass, 1 in the Exp. Share pass         | `ldrh [r3,#0x50]` picks the divisor                   | **verified**             |
+| `sentInPokes`                      | +0x53                | 1 at `Start`, shifted to 0                                   | CFRU layout                                           | **verified**             |
+| `givenExpMons`                     | +0xDF                | 0 → 1 when enemy slot 0 fainted                              | CFRU layout                                           | **verified**             |
+| `expGetterBank`                    | +0x8F                | Not watched                                                  | CFRU layout                                           | unverified               |
+| `gBattleMoveDamage`                | 0x2023D50            | 106, then 61: equal to each EXP gain                         | Literal in `atk23`                                    | **verified** (EXP use)   |
+| `gSentPokesToOpponent`             | 0x2023F4E            | 1 (Gible sent in)                                            | Literal in `atk23`                                    | **verified**             |
+| Party EXP                          | slot + 0x24 (u32)    | 1009 → 1115 and 729 → 790, matching `gBattleMoveDamage`      | CFRU plain layout                                     | **verified**             |
+| Flag 0x9F2 (Exp. Share)            | expanded flag        | 1 on the owner's save; the Exp. Share pass ran               | `FlagGet(0x9F2)` in `atk23`                           | **verified**             |
+| Flag 0x16E0 (hard level cap)       | expanded flag        | 1 on the owner's save                                        | `FlagGet(0x16E0)` at 0x089E15BC and 0x08A10474        | static (cap not reached) |
+| Var 0x50F6 (Lucky Egg level)       | expanded var         | 0 on the owner's save                                        | `VarGet(0x50F6)` after the hold-effect 0x28 check     | static                   |
+| `GetCurrentLevelCap`               | 0x08A10474 (code)    | –                                                            | Run in a Thumb interpreter; table in `guest-exp.md`   | static                   |
+
+### E7 additions (2026-12-05)
+
+| What                     | Address                       | Evidence                                                                                                              | Status                      |
+| ------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `gBankFainted`           | 0x2023D6D                     | Indexes the fainted enemy's `gBattleMons` entry; the base EXP and level read through it give the engine's own amounts | **verified** (E7)           |
+| `gBattleMons[].level`    | +0x2A                         | Lv8 for Kelly's Pokémon, matching the trainer data                                                                    | **verified**                |
+| `gBaseExpBySpecies`      | 0x08A7AD60 (ROM)              | Base 60 (Snorunt) and 61 (Vanillite, Smoochum) reproduce the engine's amounts                                         | **verified**                |
+| `gExperienceTables`      | 0x08253AE4 (ROM), 6 × 101 u32 | The medium-fast row gave 1331 for Lv11, and the guest levelled at exactly 1331                                        | **verified** (one row)      |
+| `gBattleTextBuff3`       | 0x2022AD8                     | Holds the EXP number buffer `FD 01 04 0A <u32>`                                                                       | **verified**                |
+| `gBattleBufferA`         | 0x2022BC4, 0x200 per bank     | Bank 2's print command carries a copy of the number buffer (seen at 0x2023002)                                        | **verified**                |
+| `gDisplayedStringBattle` | 0x202298C                     | Holds the expanded message; rewriting the digits changed the text on screen                                           | **verified**                |
+| `gLeveledUpInBattle`     | 0x3004FD4                     | Bit 3 set when the guest's slot 3 levelled up                                                                         | **verified** (bit per slot) |
+
+### E8 additions (2026-12-05)
+
+| What                                                   | Address                                                        | Evidence                                                                                                                                                                                        | Status                                |
+| ------------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `gLeveledUpInBattle`                                   | 0x3004FD4                                                      | Bit 3 set when the guest's slot 3 levelled up. Bits 1 and 2 set for the host's Exp. Share level-ups. Bit 3 dropped when the host's slot 3 was restored; bits 1–2 cleared by the evolution check | **verified**                          |
+| `gTasks`                                               | 0x3005090, 16 × 0x28                                           | `BeginEvolutionScene` (ROM 0x080CDDA8) writes data[] at +0x08. A task inserted by `insertTask` ran                                                                                              | **verified**                          |
+| `gMain.callback2`                                      | 0x30030F4                                                      | Read as `CB2_Overworld`, then the evolution and return-to-field callbacks                                                                                                                       | **verified**                          |
+| `gCB2_AfterEvolution`                                  | 0x300537C                                                      | Set to `CB2_ReturnToField`; the scene returned there                                                                                                                                            | **verified**                          |
+| `Task_BeginEvolutionScene`                             | 0x080CDD29 (ROM)                                               | Literal in `BeginEvolutionScene`; the task started the scene                                                                                                                                    | **verified**                          |
+| `CB2_BeginEvolutionScene` / `CB2_EvolutionSceneUpdate` | 0x080CDD19 / 0x080CE711 (ROM)                                  | CFRU BPRE.ld; both seen in callback2 during the scene                                                                                                                                           | **verified**                          |
+| `CB2_ReturnToField` / `CB2_Overworld`                  | 0x080567DD / 0x080565B5 (ROM)                                  | CFRU BPRE.ld; seen in callback2 on the way back to the field                                                                                                                                    | **verified**                          |
+| Evolution table                                        | 0x099F3A7A (ROM), 16 × 8 bytes per species                     | Gible → Gabite at 24 and Gabite → Garchomp at 48 sit 0x80 bytes apart. The base is referenced from 0x08042F6C (`GetEvolutionTargetSpecies`)                                                     | **verified** (ROM), level method only |
+| Species names                                          | 0x0966A98C (ROM), 11 bytes each                                | "Bulbasaur" at index 1; Gible 496, Gabite 497 and Snorunt 346 match the party species read at runtime                                                                                           | **verified**                          |
+| `gObjectEvents` / `gPlayerAvatar`                      | 0x2036E38 (0x24 each, coords +0x10) / 0x2037078 (+5 object id) | pokefirered symbols. The coordinates changed by the expected tiles when walking                                                                                                                 | candidate, consistent at runtime      |
+
+### E9 additions (2026-12-05)
+
+| What                                      | Address              | Evidence                                                                                                  | Status                          |
+| ----------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `gBattlerPartyIndexes`                    | 0x2023BCE, u16 × 4   | Bank 2 went 3 → 4 on a switch and 3 → 5 on the AI's replacement; bank 0 went 0 → 1 when the host switched | **verified**                    |
+| `gBattleOutcome`                          | 0x2023E8A            | 1 for a win, 2 for a loss (E9 step 3)                                                                     | **verified** (values)           |
+| `gTrainers[].doubleBattle` / `.partySize` | +24 (u32) / +32 (u8) | Gym leader rows read as double with 2–4 Pokémon for gym 1; Kelly's row gives her 2 Pokémon as fought      | **verified** (ROM + one battle) |
+| `gBattleMons[].hp`                        | +0x28                | Writing 1 dropped the battler to 1 HP and it fainted on the next hit                                      | **verified**                    |
+| Party `hp`                                | +0x56                | Writing 0 before the battle made the bench count as fainted                                               | **verified**                    |
+
+### E10 additions (2026-12-05)
+
+| What                                     | Address                                                       | Evidence                                                 | Status                                  |
+| ---------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------- |
+| `VAR_PARTNER` / `VAR_PARTNER_BACKSPRITE` | CFRU defaults: vars 0x5011 / 0x5012 | CFRU `src/config.h` only. In Unbound 0x5011 is the story var (see `gExpandedVars`), so the default doesn't hold | **wrong for Unbound**; the real source is unknown |
+| `SaveBlock1.rivalName`                   | `gSaveBlock1Ptr` (0x3005008) + 0x3A4C                         | Holds "B", the name printed as "Rival B" for the partner | **verified**                            |
+| `gTrainers[].trainerName`                | +4, 12 bytes                                                  | Trainer 0x12's name decodes and has class 0x52           | **verified** (ROM)                      |
