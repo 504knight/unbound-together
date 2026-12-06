@@ -79,7 +79,8 @@ export default defineConfig({
 		// not imported, so Vite's file allowlist must include it explicitly.
 		fs: { allow: ['../../packages/mgba-wasm/dist'] },
 		// The Go server (apps/server, PORT 8080) serves the WebSocket API in development.
-		proxy: { '/ws': { target: 'ws://127.0.0.1:8080', ws: true } }
+		// UT_SERVER_PORT: a second server for a second checkout (default 8080).
+		proxy: { '/ws': { target: `ws://127.0.0.1:${process.env.UT_SERVER_PORT ?? '8080'}`, ws: true } }
 	},
 	preview: { headers: crossOriginIsolation },
 	// The emulator resolves its pthread worker and .wasm via `new URL(..., import.meta.url)`;
