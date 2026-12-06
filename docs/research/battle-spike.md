@@ -272,10 +272,56 @@ Until then, the lab's `giveBank2ToHuman` would softlock a guest with 2–3 Poké
 
 **Not covered:**
 
-- **Mid-turn switch requests for bank 2:** U-turn, Volt Switch, Baton Pass, Parting Shot, Eject Button, Red Card. They ask bank 2 for a Pokémon while it isn't fainted, so step 1 doesn't fire, and the player controller's menu would refuse the guest's Pokémon as in 2c. Untested. The same mechanism should work if the client gives bank 2 to the partner as soon as such a request is coming.
+- **Mid-turn switch requests for bank 2:** U-turn, Volt Switch, Baton Pass, Parting Shot, Eject Button, Red Card. They ask bank 2 for a Pokémon while it isn't fainted, so step 1 doesn't fire, and the player controller's menu would refuse the guest's Pokémon as in 2c. **Solved by E9c,** which also replaces steps 1–3.
 - The voluntary switch from bank 2's action menu was seen working in E9 (3 → 4) but not rechecked here.
 - When the guest picks, the lab takes the pick from the URL. In the product the guest chooses on its own screen, and the pick has to reach both phones before the engine asks (ADR 0006).
 - `switchoutIndex` and `monToSwitchIntoId` are read from CFRU's struct layout, and these runs bear them out. A stale `CONTROLLER_CHOOSEPOKEMON` left in bank 2's buffer at the moment of a faint would make the pick count as already used, and the AI would pick. Not seen.
+
+## E9c: every forced replacement, by routing bank 2's commands (2026-12-05)
+
+**Problem.** E9b hands bank 2 to the partner controller when its Pokémon faints. A U-turn, Baton Pass or Eject Button asks bank 2 for a replacement while its Pokémon is still standing, so nothing predicts the request, and it is handled in the frame it is sent.
+
+**How.** The client parks bank 2 between commands and looks at each command before any controller sees it (`lib/coop/bank2-router.ts`, lab glue `routes/dev/coop/e9c.ts`, `?route=4,5`):
+
+1. **Park.** When bank 2's controller is idle (the player controller or the partner controller) and no command is waiting, set `gBattlerControllerFuncs[2]` to FireRed's `BattleControllerDummy` (a bare `bx lr`, the same function the game parks every battler on before a battle). A command sent to a parked bank 2 waits: its bit in `gBattleControllerExecFlags` stays set, and the battle waits with it.
+2. **Route.** At the next frame boundary, look at the waiting command in `gBattleBufferA[2]`:
+   - `CONTROLLER_CHOOSEPOKEMON` (0x16) with case `PARTY_MUST_CHOOSE_MON` (1) is a forced replacement. Write the guest's pick to `switchoutIndex[0]` and hand bank 2 to the partner controller, which sends that Pokémon in (E9b).
+   - Anything else goes to the player controller, driven by the guest's keys. That includes a voluntary switch from the action menu (case 0, which allows Cancel).
+3. **Start late and stop on time.**
+   - The battle intro sends bank 0's and bank 2's Pokémon out together, and a parked bank 2 stalled it (first solo attempt). So routing starts at bank 2's first `CONTROLLER_CHOOSEACTION` (0x12), and the usual hand-over (`giveBank2ToHuman`) runs until then (`routingStarted`).
+   - Routing stops at the outcome frame: bank 2 goes back to the player controller for good (run 4).
+
+The pick is no longer a race. In E9b the pick had to be in place before the engine asked, and the end-of-turn clear kept wiping it. Here the engine asks first and then waits on bank 2 for as long as the pick takes. Both emulators park, wait and route on the same frames, so lockstep holds.
+
+**Which requests take this path** (CFRU source, reference only; Unbound's scripts weren't read from the ROM):
+
+- **Through `openpartyscreen BANK_SWITCHING`, so case 1:**
+  - faints;
+  - Baton Pass, U-turn, Volt Switch, Flip Turn and Parting Shot (all `BS_127_BatonPass`);
+  - Eject Button;
+  - Emergency Exit and Wimp Out.
+- **Through `forcerandomswitch`, which asks no controller:** Red Card, Roar, Whirlwind, Dragon Tail and Circle Throw. They need no pick and no routing.
+
+**Runs** (`trainer-battle.state`, Kelly; 3 cloned guest Snorunt; `?move1=` puts a move in each clone's first slot):
+
+| Run | Setup | Result |
+| --- | --- | --- |
+| 1 | solo, `route=4,5`, `weak=2` | One faint at f2686, case 0x1: **slot 3 → 4**, against the AI's 5. Won at f4699. |
+| 2 | solo, U-turn (`move1=0x1BA`), `route=5` | Forced replacement at f2224, case 0x1, while slot 3 was at full HP (31/31) and its U-turn PP had gone 20 → 19. **Bank 2 → slot 5.** |
+| 3 | solo, Baton Pass (`move1=0xE2`), `route=4` | Forced replacement at f3071, case 0x1; slot 3 alive at 28 HP, PP 19. **Bank 2 → slot 4.** |
+| 4 | two windows, U-turn, `route=5,4`, `heal=0` | 3 → 5 by U-turn at f1939 on both sides. 3,157 frames, 53 checkpoints matched, guest written back. **But the host never left the battle:** bank 2 was still parked with a `0x10` (print string) waiting after the outcome, because the session ends on the outcome frame and nothing routed after it. The game's party restore never ran, and the host's party kept 3 guest Pokémon. |
+| 5 | run 4 again, after the fix (release bank 2 at the outcome) | Same frames and hashes. **Host party clean and in order, slots 3–5 unchanged**; guest written back and read back. Identical in a popup and in two tabs. |
+| 6 | two windows, two faints, `route=4,5`, `weak=2`, `heal=0` | 3 → 4 at f1843, 4 → 5 at f3881. 4,567 frames, 77 checkpoints matched, 0 desyncs. Won. Host party clean; guest HP 0, 0, 31 written back. |
+
+**Not covered:**
+
+- **Requests that weren't run:** Volt Switch, Flip Turn, Parting Shot, Eject Button, Emergency Exit and Wimp Out. CFRU sends them through the same command as runs 2 and 3. Red Card and the other forced switches weren't run either.
+- **The voluntary switch** goes to the player controller as before; it wasn't driven in these runs (E9 saw it work).
+- **One frame per command.** Each bank 2 command runs one frame later than in the unmodified game. Both emulators do the same, so it costs only time.
+- **Reads per frame.** The lab reads four scattered values each frame with `readBytes`. On a phone that may cost too much (ADR 0005). Slice 1 should read the EWRAM values in one block (`gBattleBufferA[2]` to `gBattleOutcome` is under 4 KB), plus `gBattlerControllerFuncs[2]` from IWRAM.
+- **Lab procedure.**
+  - A guest tab left over from an earlier run joins the next one and desyncs it. Close old guest windows and tabs between runs.
+  - Separately, three early popup runs stalled within the first 45 frames (the guest stopped sending input). The cause wasn't found. Later popup runs with the same URL and two-tab runs all worked.
 
 ## E10: the guest's name and back sprite (Phase 4 spike 5, 2026-12-05)
 

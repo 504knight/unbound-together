@@ -237,6 +237,18 @@ Runtime: `trainer-battle.state`, stepped, through one enemy fainting (details in
 | `CONTROLLER_CHOOSEPOKEMON` | command byte 0x16 in `gBattleBufferA[bank]` | Bank 0's byte was 0x16 while the host's replacement menu was open; bank 2's turned 0x16 the frame the partner controller took the pick | **verified** |
 | `gBattleMons[].maxHP` | +0x2C | CFRU `include/pokemon.h`; the lab's `heal=0` kept bank 0 at its full 36 HP through a 4,507-frame battle | **verified** (lab use only) |
 
+### E9c additions (2026-12-05)
+
+| What | Address | Evidence | Status |
+| --- | --- | --- | --- |
+| `BattleControllerDummy` | 0x0802E311 (Thumb) | CFRU `BPRE.ld`: `nullsub_8 = 0x802E310`. ROM bytes at 0x2E310 are `70 47` (`bx lr`), read locally. Runtime: bank 2 parked there kept its command waiting, with its exec bit set, until moved; every E9c run | **verified** |
+| `gBattleExecBuffer` (CFRU's `gBattleControllerExecFlags`), bank 2's bit | 0x2023BC8, bit 2 (0x4) | Adds to the row above: set while a command waited on the parked bank 2, and still 0x4 on the host stuck after the outcome (E9c run 4) | **verified** |
+| `CONTROLLER_CHOOSEACTION` | command byte 0x12 in `gBattleBufferA[bank]` | Bank 2's byte turned 0x12 at its first action menu (f817 in two windows, f1102 solo), after the intro | **verified** |
+| `PARTY_MUST_CHOOSE_MON` | 1, in `gBattleBufferA[bank][1]` of `CONTROLLER_CHOOSEPOKEMON` | Case 0x01 for a faint, a U-turn and a Baton Pass by bank 2 (E9c runs 1–3) | **verified** for those three; other requests by CFRU source only |
+| `CONTROLLER_PRINTSTRING` | command byte 0x10 | Waiting on the parked bank 2 after the outcome (E9c run 4); CFRU's command list | **verified** (one sighting) |
+| `MOVE_UTURN` / `MOVE_BATONPASS` | 0x1BA / 0xE2 | CFRU `include/constants/moves.h`. Runtime: a clone given 0x1BA switched out at full HP after attacking; one given 0xE2 switched out without damage | **verified** (lab use only) |
+| Party `moves[0]` / `pp[0]` | +0x2C / +0x34 | CFRU `struct Pokemon`. Runtime: bank 2's `gBattleMons` moves read 0x1BA, 0x2B; PP fell 20 → 19 after the move | **verified** (lab use only) |
+
 ### E10 additions (2026-12-05)
 
 | What                                     | Address                                                       | Evidence                                                 | Status                                  |

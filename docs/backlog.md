@@ -58,7 +58,11 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **E7 with a real guest.** Rerun with a guest whose cap and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
 - [x] **Exp. Share pass for the guest.** Owner (2026-12-05): the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag.
 - [x] **Spike: the guest picks its replacement** (E9b, 2026-12-05): partner controller plus `switchoutIndex[0]`. Works after a faint, in solo and two-window runs.
-- [ ] **Mid-turn replacement requests for bank 2** (U-turn, Volt Switch, Baton Pass, Parting Shot, Eject Button, Red Card). They aren't faints, so E9b doesn't fire, and the player controller's menu would refuse the guest's Pokémon. Find a way to hand bank 2 to the partner before the request (ADR 0006), and test it in the lab.
+- [x] **Mid-turn replacement requests for bank 2** (E9c, 2026-12-05). Bank 2 is parked between commands and each command is routed: forced replacements go to the partner controller with the guest's pick. Faint, U-turn and Baton Pass work in the lab, solo and in two windows. ADR 0006 amendment 1 accepted by the owner (2026-12-05).
+- [ ] **E9c requests not run:** Volt Switch, Flip Turn, Parting Shot, Eject Button, Emergency Exit and Wimp Out (same command as U-turn in CFRU's source), and Red Card / Roar / Dragon Tail (which ask no controller). Run one of each with `?move1=` or a held item when convenient.
+- [ ] **Router reads per frame.** The lab reads four scattered values a frame with `readBytes`. Slice 1 should read the EWRAM ones in one block (ADR 0005) and measure it in the bench.
+- [ ] **The guest-gone fallback for a forced replacement** (`switchoutIndex[0]` left at 6, so the partner AI picks) is untested.
+- [ ] **Three popup runs stalled at the start** in the co-op lab (E9c "Not covered"). The cause wasn't found; it didn't recur.
 - [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
 - [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
 - [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
@@ -74,6 +78,7 @@ Things only the owner can do. Each points to where its steps are.
 - [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
 - [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
 - [x] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes: accepted by the owner, 2026-12-05.
+- [x] **Agree ADR 0006 amendment 1:** accepted by the owner, 2026-12-05, with the guest picking mid-turn replacements too.
 
 ## Open questions
 
