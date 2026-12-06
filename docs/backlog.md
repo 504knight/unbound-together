@@ -57,7 +57,8 @@ Known small issues that were deliberately deferred. Each line says where the iss
 - [ ] **Partner back sprite.** No RAM-only way yet (E10). Candidates: whatever the partner source turns out to be, if it isn't saved; or writing another back pic's tiles and palette into the partner sprite's VRAM after it loads.
 - [ ] **E7 with a real guest.** Rerun with a guest whose cap and game-clear flag differ from the host's, and with 3 guest Pokémon (`guestN=3`), logging any award that ends with the getter at slot 3 (a missed continue). Key the amount replacement on the award changing (pass, getter, fainted enemy), not on `prevTracker`.
 - [x] **Exp. Share pass for the guest.** Owner (2026-12-05): the guest's Pokémon follow the host's setting. `guestExpGain` no longer takes the guest's flag.
-- [ ] **Spike: the guest picks its replacement (owner chose E9 option b, 2026-12-05).** Find where the engine takes bank 2's replacement after a faint, and what the client must write to give it the guest's pick without the party menu's "can't switch" refusal. Lab only, memory writes; goes in the new ADR.
+- [x] **Spike: the guest picks its replacement** (E9b, 2026-12-05): partner controller plus `switchoutIndex[0]`. Works after a faint, in solo and two-window runs.
+- [ ] **Mid-turn replacement requests for bank 2** (U-turn, Volt Switch, Baton Pass, Parting Shot, Eject Button, Red Card). They aren't faints, so E9b doesn't fire, and the player controller's menu would refuse the guest's Pokémon. Find a way to hand bank 2 to the partner before the request (ADR 0006), and test it in the lab.
 - [ ] **Host EXP with and without E7.** From `host-trainer.state`, compare the ordered EXP changes of slots 0–2 between a run with E7 and one without.
 - [ ] **Bank 2's voluntary switch.** It swapped 3 → 4, but the party-menu screens weren't captured (E9). Recheck with a real guest.
 - [ ] **Bench on desktop Safari and both iPhones** (E11, `iphone.md`).
@@ -72,7 +73,7 @@ Things only the owner can do. Each points to where its steps are.
 - [ ] **Check the app's save on `localhost:5173`** (the lab's save test, above).
 - [ ] **Phone checks still pending in `iphone.md`:** the Phase 3 two-device check, and the smooth-movement check (including sound).
 - [ ] **Tailscale share:** does the `ts.net` address open for a partner who reaches the Mac through a share (`remote-play.md`)?
-- [ ] **Agree the new ADR** for the Phase 4 memory writes, once drafted.
+- [x] **Agree [ADR 0006](adr/0006-coop-battle-memory-writes.md)**, the Phase 4 memory writes: accepted by the owner, 2026-12-05.
 
 ## Open questions
 

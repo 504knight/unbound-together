@@ -70,6 +70,22 @@ export function giveBank2ToHuman(s: BattleSnapshot, write: Write, partnerIdle: n
 	return true;
 }
 
+/**
+ * Puts bank 2 back on the AI partner controller, the reverse of giveBank2ToHuman, while it sits
+ * idle in the player controller. Used while the guest's fainted Pokémon awaits its replacement
+ * (lib/coop/replacement.ts).
+ */
+export function returnBank2ToPartner(
+	s: BattleSnapshot,
+	write: Write,
+	partnerIdle: number
+): boolean {
+	const player = codeAnchor('PlayerBufferRunCommand');
+	if (s.controllers[2] !== player || (s.execBuffer & BANK2_EXEC_BIT) !== 0) return false;
+	write(candidate('gBattlerControllerFuncs').address + 8, le32(partnerIdle));
+	return true;
+}
+
 export function readSlots(read: Read, first: number, count: number): Uint8Array[] {
 	const base = candidate('gPlayerParty').address;
 	return Array.from({ length: count }, (_, i) =>

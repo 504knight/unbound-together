@@ -52,3 +52,15 @@ export function weakenBanks(read: Read, write: Write, banks: readonly number[]):
 		if (m[0] | m[1] && hp > 1) write(at + BATTLE_HP, Uint8Array.of(1, 0));
 	}
 }
+
+/** Lab only: keeps each bank's Pokémon at full HP (e.g. ?heal=0, so the host's lead can't faint). */
+export function healBanks(read: Read, write: Write, banks: readonly number[]): void {
+	for (const bank of banks) {
+		const at = candidate('gBattleMons').address + bank * BATTLE_MON_SIZE;
+		const m = read(at, BATTLE_MON_SIZE);
+		const hp = m[BATTLE_HP] | (m[BATTLE_HP + 1] << 8);
+		const max = m[BATTLE_HP + 4] | (m[BATTLE_HP + 5] << 8); // maxHP follows hp (CFRU BattlePokemon)
+		if (m[0] | m[1] && hp > 0 && hp < max)
+			write(at + BATTLE_HP, Uint8Array.of(max & 0xff, max >> 8));
+	}
+}
