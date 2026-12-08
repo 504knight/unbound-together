@@ -57,10 +57,14 @@ export interface Bank2Action {
 export function routeBank2(f: Bank2Frame, ctx: Bank2Context, pick: number | null): Bank2Action {
 	if (f.battleOver)
 		return f.controller === BATTLE_CONTROLLER_DUMMY ? { controller: ctx.player } : {};
-	const idleController = f.controller === ctx.player || f.controller === ctx.partnerIdle;
-	if (idleController) return f.pending ? {} : { controller: BATTLE_CONTROLLER_DUMMY };
-	if (f.controller !== BATTLE_CONTROLLER_DUMMY || !f.pending) return {};
 	const forced = f.command === CHOOSE_POKEMON && (f.caseId & 0x0f) === PARTY_MUST_CHOOSE_MON;
+	const idleController = f.controller === ctx.player || f.controller === ctx.partnerIdle;
+	if (idleController && !f.pending) return { controller: BATTLE_CONTROLLER_DUMMY };
+	// Unbound puts bank 2 back on its partner controller as a command completes, sometimes in
+	// the frame the next command arrives (Fight, then the move request): take that one back
+	// before the partner's AI answers it. Only a forced replacement belongs to the partner.
+	if (f.controller === ctx.partnerIdle && !forced) return { controller: ctx.player };
+	if (f.controller !== BATTLE_CONTROLLER_DUMMY || !f.pending) return {};
 	if (!forced) return { controller: ctx.player };
 	if (pick === null) return { needsPick: true };
 	return { controller: ctx.partnerIdle, switchoutIndex: pick };
