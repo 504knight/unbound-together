@@ -33,6 +33,17 @@ describe('routeBank2', () => {
 		});
 	});
 
+	// Unbound puts bank 2 back on its partner controller when a command completes, in the same
+	// frame the engine may send the next one: after Fight, the move request arrives on the
+	// partner controller, whose AI would choose the move (lab trace, 2026-12-07).
+	it('takes an ordinary command back from the partner controller before its AI runs it', () => {
+		const onPartner = { controller: PARTNER, pending: true, command: 0x14, caseId: 0 };
+		expect(routeBank2(onPartner, ctx, null)).toEqual({ controller: PLAYER });
+		// A forced replacement the router handed over itself stays with the partner controller.
+		const handedOver = { ...onPartner, command: 0x16, caseId: 1 };
+		expect(routeBank2(handedOver, ctx, null)).toEqual({});
+	});
+
 	it("answers a forced replacement with the guest's pick through the partner controller", () => {
 		const forced = { controller: BATTLE_CONTROLLER_DUMMY, pending: true, command: 0x16, caseId: 1 };
 		expect(routeBank2(forced, ctx, 5)).toEqual({ controller: PARTNER, switchoutIndex: 5 });
