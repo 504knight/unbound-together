@@ -451,3 +451,24 @@ After the final review, a reloaded page says "Your co-op battle was called off w
 **The instrumented win:** both sides ended on frame 2728 with outcome 1; each sent 46 checksums (every 60 frames and the end frame), all equal. The worst stall while running (no frame advanced between two display frames) was 37 ms on the host and 36 ms on the guest, on one desktop with a local server. Phone and remote numbers are the owner's run (Task 15).
 
 **The battle clock.** Both phones run the battle on mGBA's fake-epoch clock, which reads `(epoch + frameCounter × frameCycles × 1000 / frequency) / 1000` seconds (thenick775/mgba `62cc191`, `src/core/interface.c:42`). `frameCounter` counts from power-on and is saved in the state (`src/gba/video.c:453`, `:468`), so both phones read the same counter after loading the start. The host therefore sends `epoch = now − frameCounter × 16.743 ms`: the game's clock reads the real time when the battle starts, and both sides still agree. An epoch of plain `now` would run the clock ahead by however long the game had been running. Source reading, not runtime-checked.
+
+## First phone playtest findings (2026-12-07)
+
+The owner and their brother fought Mirskle together on two laptops over the Cloudflare tunnel. Four reports; this section holds the evidence for each fix.
+
+**1. The guest never chose its move: fixed.** After the guest picked Fight, the move was used at once, every turn. Lab trace (`/dev/coop?role=solo-tag&walk=down&route=auto&handover=0x089FB8ED&guestN=2`, `host-trainer.state`), bank 2 per frame:
+
+| Frame | `gBattleExecBuffer` | `gBattlerControllerFuncs[2]`     | `gBattleBufferA[2][0]` |
+| ----- | ------------------- | -------------------------------- | ---------------------- |
+| 808   | 0x4                 | 0x802E439 `HandleInputChooseAction` | 0x12 CHOOSEACTION   |
+| 841   | 0x0                 | 0x89FB095 (Unbound, transient)   | 0x12                   |
+| 842   | 0x4                 | 0x89FB8ED partner idle           | 0x14 CHOOSEMOVE        |
+| 844   | 0x0                 | 0x802E311 parked                 | 0x14 (answered)        |
+
+As bank 2's action completes, Unbound puts it back on its partner controller, in the same frame the engine sends the move request; the router left a pending command on the partner controller alone (meant only for forced replacements it hands over itself), so the partner AI chose the move. The router now takes any ordinary command back from the partner controller. After the fix, same run: frame 842 → player controller, 848 `HandleInputChooseMove` 0x802EA11 waiting for input, 881 Unbound's target choice 0x89F8DE1. In the app, on the owner's `gym1-before` save against Mirskle (dev build, two tabs): the guest's move menu and target choice both waited for the guest's keys.
+
+**2. Slow, jumpy battle and catching-up sound: cause found, not fixed.** Ownership follows `gBattleExecBuffer` alone, so the guest owns every frame where bank 2 has a pending command and bank 0 doesn't, including bank 2's animations. In the Mirskle run's guest trace (polled, so a lower bound), 14 hand-overs to the guest: 2 were input requests (0x12, 0x14), 12 were animations and data commands (0x02, 0x0A, 0x18, 0x1D, 0x23, 0x2B, 0x2D, 0x33). Each hand-over costs both players a network round trip, and the side that falls behind then runs up to `CATCH_UP_MAX` (4) frames per display frame, which speeds its sound up.
+
+**3. Story not shared: as designed.** The gym 1 recipe isn't verified yet. The four exported saves from the playtest are before-only: each player's "before" and "after" files are byte-identical and none has badge flag 0x820.
+
+**4. The guest's replacement picker is the app's, not the game's: as designed (E9b).** The owner now wants the in-game party menu; that is its own change.
